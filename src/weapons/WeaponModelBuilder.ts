@@ -495,6 +495,34 @@ export function buildWeaponModel(
       });
     }
 
+    // Fix inverted/hyperextended thumb bones baked into specific source FP GLB rigs.
+    // GLTFLoader sanitizes dots out of node names (`Bone_L.020` -> `Bone_L020`), so match both.
+    const findFpBone = (rawName: string): THREE.Object3D | undefined => {
+      const sanitized = rawName.replace(/\./g, '');
+      return fpScene.getObjectByName(sanitized) ?? fpScene.getObjectByName(rawName);
+    };
+    const thumbL20 = findFpBone('Bone_L.020');
+    const thumbL21 = findFpBone('Bone_L.021');
+    const thumbL22 = findFpBone('Bone_L.022');
+    const thumbR21 = findFpBone('Bone_R.021');
+    const thumbR22 = findFpBone('Bone_R.022');
+    if (mapEntry.fp === 'm4a1' && thumbL20 && thumbL21 && thumbL22) {
+      // m4a1.glb left thumb hyperextends straight up (+0.95 Y) & backward (+0.90 Z);
+      // align to forward handguard rail pose matching ak47.glb / scarl.glb.
+      thumbL20.quaternion.set(-0.37, 0.56, -0.28, 0.69).normalize();
+      thumbL21.quaternion.set(0.01, -0.01, 0.10, 0.99).normalize();
+      thumbL22.quaternion.set(0.0, 0.0, 0.07, 1.0).normalize();
+    } else if (thumbL21 && thumbL21.quaternion.x < -0.2) {
+      thumbL21.quaternion.set(0.01, -0.01, 0.10, 0.99).normalize();
+      if (thumbL22) thumbL22.quaternion.set(0.0, 0.0, 0.07, 1.0).normalize();
+    }
+    if (mapEntry.fp === 'awm' && thumbR21 && thumbR22) {
+      // awm.glb right thumb bends 120° backward (+1.00 Z toward camera);
+      // wrap naturally across the chassis grip matching scarl.glb.
+      thumbR21.quaternion.set(-0.56, 0.15, -0.19, 0.79).normalize();
+      thumbR22.quaternion.set(-0.13, -0.05, 0.20, 0.97).normalize();
+    }
+
     // Scale from FP_K = 2x space -> true 1:1 meters (0.5)!
     fpScene.scale.setScalar(0.5);
     // Align GripR comfortably near origin so ViewmodelController hip/ADS blends work naturally
