@@ -122,7 +122,7 @@ export function buildPripyatMap(
   for (const bz of [-1.85, 1.85]) {
     b.addBox(0, 3.22, bz, 20, 0.28, 0.24, textures.rustedSteel, 'metal', { color: 0x353b42, collide: false });
     for (const sx of [-9.6, 9.6]) {
-      b.addBox(sx, 1.75, bz, 0.26, 3.5, 0.26, textures.rustedSteel, 'metal', { color: 0x2c3238, collide: false });
+      b.addBox(sx, 1.75, bz, 0.26, 3.5, 0.26, textures.rustedSteel, 'metal', { color: 0x2c3238, collide: true });
       const brace = new THREE.Mesh(
         new THREE.BoxGeometry(0.18, 2.2, 0.18),
         new THREE.MeshStandardMaterial({ color: 0x2c3238, metalness: 0.72, roughness: 0.55 })
@@ -184,16 +184,16 @@ export function buildPripyatMap(
   // Supply terminal moved cleanly out of main courtyard lane & squad spawns
   b.addSupplyTerminal(-7.2, 0, 19.2);
 
-  // Dense urban storytelling clutter & overgrown trees/weeds!
-  b.addProp('street_lamp_01', -6.8, 0, 15, Math.PI / 2, 1.45, false, 'metal');
-  b.addProp('street_lamp_02', 6.8, 0, -15, -Math.PI / 2, 1.45, false, 'metal');
-  b.addProp('modular_chainlink_fence', -4, 0, 24.5, 0, 1.0, false, 'metal');
-  b.addProp('modular_chainlink_fence', 4, 0, 24.5, 0, 1.0, false, 'metal');
+  // Grounded steel lamp poles + clean straight chain-link fences (no broken lamps or catalog clutter!)
+  b.addUtilityPole(-6.8, 0, 15, 5.2, true, 1);
+  b.addUtilityPole(6.8, 0, -15, 5.2, true, -1);
+  b.addCleanChainlinkFence(-4, 0, 24.5, 3, 0, true);
+  b.addCleanChainlinkFence(4, 0, 24.5, 3, 0, true);
   b.addProp('trashbag', -9.1, 0, 11, 0.4, 1.3, false, 'concrete');
   b.addProp('trashbag', 9.0, 0, -10, 1.2, 1.25, false, 'concrete');
-  b.addProp('cardboard_box_01', -8.8, 0, 12.6, 0.3, 1.15, false, 'wood');
-  b.addProp('old_tyre', 8.4, 0, 11.2, 0.9, 1.15, false, 'concrete');
-  b.addProp('metal_trash_can', -8.6, 0, 16.5, 0.4, 1.1, false, 'metal');
+  b.addProp('cardboard_box_01', -8.8, 0, 12.6, 0.3, 1.15, true, 'wood');
+  b.addProp('old_tyre', 8.4, 0, 11.2, 0.9, 1.15, true, 'concrete');
+  b.addProp('metal_trash_can', -8.6, 0, 16.5, 0.4, 1.1, true, 'metal');
   b.addProp('water_manhole_cover', 0.4, 0.02, 13.5, 0, 1.0, false, 'metal');
   b.addProp('Barrel_01', -8.6, 0, 3.5, 0, 1.08, true, 'metal');
   b.addProp('barrel_03', 8.6, 0, -3.5, 0.6, 1.08, true, 'metal');
@@ -210,11 +210,11 @@ export function buildPripyatMap(
   b.addRealisticTree(13, 0, -24, 14.2, false, 0x34423e);
   b.addRealisticTree(-22, 0, -26, 15.0, false, 0x2f3b3a);
   b.addRealisticTree(22, 0, -26, 15.2, false, 0x2f3b3a);
-  b.addFoliage('shrub_02', -8.9, 0, 14.2, 1.0, 0.5, false);
-  b.addFoliage('shrub_02', 8.8, 0, 13.6, 1.0, 1.3, false);
-  b.addFoliage('weed_plant_02', -5.4, 0, 16.5, 1.4, 0.2, false);
-  b.addFoliage('grass_medium_01', 4.6, 0, 17.5, 1.6, 0.7, false);
-  b.addFoliage('grass_medium_02', -7.2, 0, 17.2, 1.6, 1.4, false);
+  b.addFoliage('shrub_02', -9.1, 0, 14.2, 1.0, 0.5, false);
+  b.addFoliage('shrub_02', 9.1, 0, 13.6, 1.0, 1.3, false);
+  b.addFoliage('weed_plant_02', -9.3, 0, 15.6, 1.25, 0.2, false);
+  b.addFoliage('grass_medium_01', 9.3, 0, 15.8, 1.4, 0.7, false);
+  b.addFoliage('grass_medium_02', -9.3, 0, 12.2, 1.4, 1.4, false);
 
   // Warm amber sodium pools + East doorway bulkhead sconce
   b.addFixtureLight(-6.5, 4.9, 15, 0xff9a3e, isBlackout ? 6.0 : 32, 18, 'sodium', 0.4);

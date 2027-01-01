@@ -46,11 +46,11 @@ export function buildQuarantineMap(
     b.addBox(0, 5.75, gz, 59, 0.36, 0.42, textures.rustedSteel, 'metal', { color: 0x32373c, castShadow: false, collide: false });
   }
 
-  // Overhead industrial HVAC ductwork running down the subway concourse
-  b.addProp('modular_airduct_rectangular_01', -3.6, 5.25, -4, Math.PI / 2, 1.35, false, 'metal');
-  b.addProp('modular_airduct_rectangular_01', -3.6, 5.25, 4, Math.PI / 2, 1.35, false, 'metal');
-  b.addProp('modular_airduct_rectangular_01', 3.6, 5.25, -4, Math.PI / 2, 1.35, false, 'metal');
-  b.addProp('modular_airduct_rectangular_01', 3.6, 5.25, 4, Math.PI / 2, 1.35, false, 'metal');
+  // Clean continuous overhead industrial HVAC ductwork running down the subway concourse
+  b.addCleanAirduct(-3.6, 5.25, -4, 7.6, 0.85, 0.48, 0);
+  b.addCleanAirduct(-3.6, 5.25, 4, 7.6, 0.85, 0.48, 0);
+  b.addCleanAirduct(3.6, 5.25, -4, 7.6, 0.85, 0.48, 0);
+  b.addCleanAirduct(3.6, 5.25, 4, 7.6, 0.85, 0.48, 0);
 
   // Outer bunker walls
   b.addBox(0, 3.0, -22, 60, 6.0, 0.8, wallTex, 'concrete', { tileSize: 4.5, color: 0x6c7278 });
@@ -109,9 +109,9 @@ export function buildQuarantineMap(
       }
     });
   }
-  b.addProp('cardboard_box_01', 3.4, 0, 7.2, -0.35, 1.15, false, 'wood');
-  b.addProp('metal_trash_can', -5.4, 0, 7.6, 0.2, 1.1, false, 'metal');
-  b.addProp('old_tyre', 6.0, 0, -7.2, 0.8, 1.1, false, 'concrete');
+  b.addProp('cardboard_box_01', 3.4, 0, 7.2, -0.35, 1.15, true, 'wood');
+  b.addProp('metal_trash_can', -5.4, 0, 7.6, 0.2, 1.1, true, 'metal');
+  b.addProp('old_tyre', 6.0, 0, -7.2, 0.8, 1.1, true, 'concrete');
   b.addProp('water_manhole_cover', 0, 0.02, 2.5, 0, 1.0, false, 'metal');
   b.addProp('utility_box_01', -7.4, 1.4, 8.5, Math.PI / 2, 1.3, false, 'metal');
   b.addProp('utility_box_02', 7.4, 1.4, -8.5, -Math.PI / 2, 1.3, false, 'metal');

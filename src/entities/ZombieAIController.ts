@@ -114,7 +114,15 @@ export class ZombieAIController {
     return this.zombies.find((z) => z.alive && z.archetype === 'boss') ?? null;
   }
 
-  damageZombie(z: ZombieEntity, amount: number, zone: HitZone, ballistics: BallisticsSystem, sound: SoundBank): { killed: boolean; actualDmg: number } {
+  damageZombie(
+    z: ZombieEntity,
+    amount: number,
+    zone: HitZone,
+    ballistics: BallisticsSystem,
+    sound: SoundBank,
+    hitDir?: THREE.Vector3,
+    headshot = false
+  ): { killed: boolean; actualDmg: number } {
     if (!z.alive) return { killed: false, actualDmg: 0 };
     const armorMult = zone === 'armor' ? 0.28 : 1.0;
     const actualDmg = amount * armorMult;
@@ -124,6 +132,13 @@ export class ZombieAIController {
       z.hp = 0;
       z.alive = false;
       z.deathTime = 0;
+      z.model.deathVariant = Math.random() > 0.5 ? 1 : 0;
+      z.model.deathPlayed = false;
+      if (hitDir) {
+        z.vel.set(hitDir.x, 0, hitDir.z).normalize().multiplyScalar(headshot ? 3.8 : 2.2);
+      } else {
+        z.vel.set(0, 0, 0);
+      }
       ballistics.spawnBloodPool(z.pos);
       sound.playZombieSound(z.archetype === 'boss' ? 'boss' : 'death', z.pos);
       return { killed: true, actualDmg };
@@ -146,6 +161,13 @@ export class ZombieAIController {
       const z = this.zombies[i];
       if (!z.alive) {
         z.deathTime += dt;
+        if (z.deathTime < 0.55) {
+          const drag = Math.exp(-6.5 * dt);
+          z.vel.x *= drag;
+          z.vel.z *= drag;
+          physics.moveCapsule(z.pos, z.vel, 0.34, 0.8, dt);
+          z.model.root.position.copy(z.pos);
+        }
         animateCharacter(z.model, time, 0, false, z.deathTime, true);
         if (z.deathTime > 6.5) {
           this.scene.remove(z.model.root);

@@ -14,21 +14,37 @@ export interface BuiltWeaponModel {
   ejectPoint: THREE.Object3D;
   laserPoint: THREE.Object3D | null;
   reticleOffsetY: number;
+  adsZ: number;
+  scopeType: 'none' | 'mildot' | 'pso1';
   isHighPolyFp: boolean;
 }
 
-/** Maps each game weapon ID to its high-poly gloved-hands FP rig & HQ workbench model. */
-const FP_MAP: Record<string, { fp?: string; hq?: string; integratedScope?: boolean; railTop?: number; railZ?: Record<string, number>; railSection?: [number, number] }> = {
-  mk18:   { fp: 'm4a1',    hq: 'm4a1',    railTop: 0.1786, railZ: { eotech_holo: 0.085, aimpoint_t2: 0.085, acog_4x: 0.15, sniper_8x: 0.12 } },
-  ak105:  { fp: 'ak47',    hq: 'ak47',    railTop: 0.0956, railZ: { eotech_holo: -0.37, aimpoint_t2: -0.39, acog_4x: -0.33, sniper_8x: -0.33 }, railSection: [-0.48, -0.22] },
-  vss:    { fp: 'vss',     integratedScope: true },
-  scarh:  { fp: 'scarl',   hq: 'scarl',   railTop: 0.1879, railZ: { eotech_holo: 0.05,  aimpoint_t2: 0.05,  acog_4x: 0.11, sniper_8x: 0.09 } },
-  mp5a5:  { fp: 'mp5a5',   hq: 'mp5a5',   railTop: 0.2286, railZ: { eotech_holo: -0.075, aimpoint_t2: -0.09, acog_4x: -0.03, sniper_8x: -0.03 }, railSection: [-0.24, 0.04] },
-  m870:   { fp: 'shotgun', hq: 'shotgun', railTop: 0.1314, railZ: { eotech_holo: 0.13, aimpoint_t2: 0.14, acog_4x: 0.17, sniper_8x: 0.15 }, railSection: [-0.01, 0.27] },
-  m24:    { fp: 'm24',     integratedScope: true },
-  awm338: { fp: 'awm',     hq: 'awm',     integratedScope: true },
-  m1911:  { fp: 'm1911',   hq: 'm1911',   railTop: 0.1281, railZ: { eotech_holo: 0.10, aimpoint_t2: 0.10, acog_4x: 0.10, sniper_8x: 0.10 } },
-  g19:    { fp: 'p226',    hq: 'p226',    railTop: 0.131,  railZ: { eotech_holo: 0.11, aimpoint_t2: 0.11, acog_4x: 0.11, sniper_8x: 0.11 } },
+/** Maps each game weapon ID to its high-poly gloved-hands FP rig, HQ workbench model & per-rig calibration. */
+interface FpMapEntry {
+  fp?: string;
+  hq?: string;
+  integratedScope?: boolean;
+  scopeType?: 'mildot' | 'pso1';
+  fpPos: [number, number, number];
+  ironSightY: number;
+  adsZ: number;
+  armsOffsetY?: number;
+  railTop?: number;
+  railZ?: Record<string, number>;
+  railSection?: [number, number];
+}
+
+const FP_MAP: Record<string, FpMapEntry> = {
+  mk18:   { fp: 'm4a1',    hq: 'm4a1',    fpPos: [0, -0.058,  0.00], ironSightY: 0.049, adsZ: -0.28, railTop: 0.1786, railZ: { eotech_holo: 0.085, aimpoint_t2: 0.085, acog_4x: 0.15, sniper_8x: 0.12 } },
+  ak105:  { fp: 'ak47',    hq: 'ak47',    fpPos: [0, -0.004,  0.22], ironSightY: 0.058, adsZ: -0.32, railTop: 0.0956, railZ: { eotech_holo: -0.37, aimpoint_t2: -0.39, acog_4x: -0.33, sniper_8x: -0.33 }, railSection: [-0.48, -0.22] },
+  vss:    { fp: 'vss',     fpPos: [0, -0.018, -0.05], ironSightY: 0.095, adsZ: -0.34, integratedScope: true, scopeType: 'pso1' },
+  scarh:  { fp: 'scarl',   hq: 'scarl',   fpPos: [0, -0.058,  0.00], ironSightY: 0.070, adsZ: -0.30, railTop: 0.1879, railZ: { eotech_holo: 0.05,  aimpoint_t2: 0.05,  acog_4x: 0.11, sniper_8x: 0.09 } },
+  mp5a5:  { fp: 'mp5a5',   hq: 'mp5a5',   fpPos: [0, -0.058,  0.07], ironSightY: 0.071, adsZ: -0.29, railTop: 0.2286, railZ: { eotech_holo: -0.075, aimpoint_t2: -0.09, acog_4x: -0.03, sniper_8x: -0.03 }, railSection: [-0.24, 0.04] },
+  m870:   { fp: 'shotgun', hq: 'shotgun', fpPos: [0, -0.032, -0.06], ironSightY: 0.036, adsZ: -0.40, railTop: 0.1314, railZ: { eotech_holo: 0.13, aimpoint_t2: 0.14, acog_4x: 0.17, sniper_8x: 0.15 }, railSection: [-0.01, 0.27] },
+  m24:    { fp: 'm24',     fpPos: [0, -0.045, -0.08], ironSightY: 0.085, adsZ: -0.35, armsOffsetY: -0.13, integratedScope: true, scopeType: 'mildot' },
+  awm338: { fp: 'awm',     hq: 'awm',     fpPos: [0, -0.023, -0.12], ironSightY: 0.105, adsZ: -0.36, integratedScope: true, scopeType: 'mildot' },
+  m1911:  { fp: 'm1911',   hq: 'm1911',   fpPos: [0, -0.010, -0.12], ironSightY: 0.056, adsZ: -0.38, railTop: 0.1281, railZ: { eotech_holo: 0.10, aimpoint_t2: 0.10, acog_4x: 0.10, sniper_8x: 0.10 } },
+  g19:    { fp: 'p226',    hq: 'p226',    fpPos: [0, -0.010, -0.12], ironSightY: 0.056, adsZ: -0.39, railTop: 0.131,  railZ: { eotech_holo: 0.11, aimpoint_t2: 0.11, acog_4x: 0.11, sniper_8x: 0.11 } },
 };
 
 function createSkinCanvasTexture(skin: WeaponSkinDefinition): THREE.CanvasTexture | null {
@@ -418,8 +434,10 @@ export function buildWeaponModel(
   const skin = SKINS_BY_ID[skinId] ?? SKINS_BY_ID.matte_black;
   const skinTex = createSkinCanvasTexture(skin);
   const isPistol = def.archetype.startsWith('pistol');
-  const mapEntry = FP_MAP[def.id] ?? {};
+  const mapEntry: FpMapEntry = FP_MAP[def.id] ?? { fpPos: [0, -0.058, 0], ironSightY: def.opticRailY + 0.025, adsZ: -0.30 };
   const opticId = config.optic ?? 'iron';
+  const scopeType: 'none' | 'mildot' | 'pso1' =
+    mapEntry.scopeType ?? (opticId === 'sniper_8x' ? 'mildot' : 'none');
 
   const root = new THREE.Group();
   const gunGroup = new THREE.Group();
@@ -522,11 +540,25 @@ export function buildWeaponModel(
       thumbR21.quaternion.set(-0.56, 0.15, -0.19, 0.79).normalize();
       thumbR22.quaternion.set(-0.13, -0.05, 0.20, 0.97).normalize();
     }
+    if (mapEntry.fp === 'p226' && thumbR21 && thumbR22) {
+      // Keep right thumb slightly lower along the frame so rear sight notch stays 100% clear in ADS!
+      thumbR21.quaternion.set(-0.18, 0.03, -0.14, 0.97).normalize();
+      thumbR22.quaternion.set(-0.22, -0.02, 0.16, 0.96).normalize();
+    }
+
+    // Per-weapon arms vertical seating (e.g. m24 hands float above stock unless lowered!)
+    if (mapEntry.armsOffsetY) {
+      const fpRigNode = fpScene.getObjectByName('FPRig');
+      if (fpRigNode) {
+        fpRigNode.position.y += mapEntry.armsOffsetY;
+      }
+    }
 
     // Scale from FP_K = 2x space -> true 1:1 meters (0.5)!
     fpScene.scale.setScalar(0.5);
-    // Align GripR comfortably near origin so ViewmodelController hip/ADS blends work naturally
-    fpScene.position.set(0, -0.058, 0.0);
+    // Per-weapon calibrated position so hands, stock & barrel sit comfortably in foreground!
+    const [fpX, fpY, fpZ] = mapEntry.fpPos;
+    fpScene.position.set(fpX, fpY, fpZ);
     gunGroup.add(fpScene);
     gunGroup.updateMatrixWorld(true);
 
@@ -549,30 +581,31 @@ export function buildWeaponModel(
     }
 
     // Mount real high-poly 3D optic flush onto measured receiver rail (unless rifle has integrated sniper scope!)
+    let adsZ = mapEntry.adsZ;
     if (opticId !== 'iron' && !mapEntry.integratedScope && mapEntry.railTop !== undefined) {
-      const railY = mapEntry.railTop * 0.5 - 0.058;
-      const zLocal = (mapEntry.railZ?.[opticId] ?? 0.04) * 0.5;
+      const railY = mapEntry.railTop * 0.5 + fpY;
+      const zLocal = (mapEntry.railZ?.[opticId] ?? 0.04) * 0.5 + fpZ;
       // Add Picatinny bridge for AK/MP5/Shotgun receivers without flat-top rail
       if (mapEntry.railSection) {
         addPicatinnyRailBridge(
           gunGroup,
           0,
           railY,
-          mapEntry.railSection[0] * 0.5,
-          mapEntry.railSection[1] * 0.5,
+          mapEntry.railSection[0] * 0.5 + fpZ,
+          mapEntry.railSection[1] * 0.5 + fpZ,
           0.022
         );
       }
       const { reticleY } = mountRealOptic(gunGroup, opticId, 0, railY, zLocal, 0.92, isPistol, textures);
       reticleOffsetY = reticleY;
+      if (opticId === 'acog_4x') adsZ = mapEntry.adsZ + 0.03;
     } else {
+      reticleOffsetY = mapEntry.ironSightY;
       const rearIron = fpScene.getObjectByName('RearIronSight');
       if (rearIron) {
         const rp = new THREE.Vector3();
         rearIron.getWorldPosition(rp);
-        reticleOffsetY = rp.y;
-      } else {
-        reticleOffsetY = 0.035;
+        if (Math.abs(rp.y) > 0.005) reticleOffsetY = rp.y;
       }
     }
 
@@ -632,7 +665,7 @@ export function buildWeaponModel(
 
     return {
       root, gunGroup, boltGroup, magGroup, pumpGroup,
-      muzzlePoint, ejectPoint, laserPoint, reticleOffsetY, isHighPolyFp,
+      muzzlePoint, ejectPoint, laserPoint, reticleOffsetY, adsZ, scopeType, isHighPolyFp,
     };
   }
 
@@ -947,6 +980,6 @@ export function buildWeaponModel(
 
   return {
     root, gunGroup, boltGroup, magGroup, pumpGroup,
-    muzzlePoint, ejectPoint, laserPoint, reticleOffsetY, isHighPolyFp,
+    muzzlePoint, ejectPoint, laserPoint, reticleOffsetY, adsZ: -0.34, scopeType, isHighPolyFp,
   };
 }

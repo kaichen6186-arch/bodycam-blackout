@@ -68,6 +68,8 @@ export interface TargetableEntity {
   isPlayer?: boolean;
 }
 
+let lastGlobalRadioMs = 0;
+
 export class BotAIController {
   public bots: BotEntity[] = [];
   private scene: THREE.Scene;
@@ -170,7 +172,7 @@ export class BotAIController {
     }
   }
 
-  damageBot(bot: BotEntity, amount: number, zone: HitZone): boolean {
+  damageBot(bot: BotEntity, amount: number, _zone: HitZone, hitDir?: THREE.Vector3, headshot = false, ballistics?: BallisticsSystem): boolean {
     if (!bot.alive) return false;
     bot.hp -= amount;
     bot.hitAnimTimer = 0.26;
@@ -179,7 +181,15 @@ export class BotAIController {
       bot.alive = false;
       bot.deaths++;
       bot.deathTime = 0;
-      bot.respawnTimer = 4.2;
+      bot.respawnTimer = 4.5;
+      bot.model.deathVariant = Math.random() > 0.5 ? 1 : 0;
+      bot.model.deathPlayed = false;
+      if (hitDir) {
+        bot.vel.set(hitDir.x, 0, hitDir.z).normalize().multiplyScalar(headshot ? 3.8 : 2.4);
+      } else {
+        bot.vel.set(0, 0, 0);
+      }
+      if (ballistics) ballistics.spawnBloodPool(bot.pos);
       return true;
     }
     return false;
@@ -196,9 +206,15 @@ export class BotAIController {
     bot.path = [];
     bot.state = 'patrol';
     bot.blindTimer = 0;
+    bot.model.deathPlayed = false;
     bot.model.root.position.copy(spawnPos);
     bot.model.bodyPivot.rotation.set(0, 0, 0);
     bot.model.bodyPivot.position.y = 0;
+    if (bot.model.rifleMount && bot.model.baseRiflePos) {
+      bot.model.rifleMount.visible = true;
+      bot.model.rifleMount.position.copy(bot.model.baseRiflePos);
+      bot.model.rifleMount.rotation.set(0, 0, 0);
+    }
   }
 
   update(
@@ -221,6 +237,13 @@ export class BotAIController {
     for (const b of this.bots) {
       if (!b.alive) {
         b.deathTime += dt;
+        if (b.deathTime < 0.55) {
+          const drag = Math.exp(-6.5 * dt);
+          b.vel.x *= drag;
+          b.vel.z *= drag;
+          physics.moveCapsule(b.pos, b.vel, 0.34, 0.8, dt);
+          b.model.root.position.copy(b.pos);
+        }
         animateCharacter(b.model, time, 0, false, b.deathTime);
         b.respawnTimer -= dt;
         if (b.respawnTimer <= 0) {
@@ -276,8 +299,9 @@ export class BotAIController {
         b.targetId = bestTarget.id;
         b.lastKnownTargetPos = bestTarget.pos.clone();
 
-        // Friendly callout on contact
-        if (b.team === 'alpha' && b.calloutCooldown <= 0 && !bestTarget.isPlayer) {
+        // Friendly callout on contact (globally throttled so squad never spams 3 identical lines!)
+        if (b.team === 'alpha' && b.calloutCooldown <= 0 && !bestTarget.isPlayer && Date.now() - lastGlobalRadioMs > 5500) {
+          lastGlobalRadioMs = Date.now();
           b.calloutCooldown = 9 + Math.random() * 6;
           bus.emit('radio', {
             sender: b.name,

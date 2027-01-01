@@ -319,19 +319,23 @@ export class MapBuilder {
     const len = 6.2;
     const h = 2.6;
     const w = 2.45;
-    const tint = variant === 'blue' ? 0x4f749c : variant === 'red' ? 0xd44e3e : 0x687854;
-    // Use bright rustedSteel albedo (corrugated/diff.jpg is near-black brown!) + corrugated normalMap for crisp ribs!
+    const tint = variant === 'blue' ? 0x32475c : variant === 'red' ? 0x6e3129 : 0x46523d;
+    // Use desaturated roughness/AO + crisp corrugated normalMap (NO orange rust diffuse tinting blue into green!)
     const isZ = Math.abs(rotY) < 0.1 || Math.abs(Math.abs(rotY) - Math.PI) < 0.1;
     const g = new THREE.Group();
     g.position.set(x, yBase, z);
     if (!isZ) g.rotation.y = Math.PI / 2;
 
-    const bodyMat = this.getMat(this.textures.rustedSteel, 2.8, 1.2, 0.22, 0.62, tint);
-    bodyMat.aoMap = null;
-    if (this.textures.corrugated?.normalMap) {
-      bodyMat.normalMap = cloneTexRepeat(this.textures.corrugated.normalMap, 4.0, 1.0);
-      bodyMat.normalScale = new THREE.Vector2(1.15, 1.15);
-    }
+    const bodyMat = new THREE.MeshStandardMaterial({
+      color: tint,
+      map: this.textures.concreteFloor?.map ? cloneTexRepeat(this.textures.concreteFloor.map, 2.2, 1.0) : undefined,
+      roughnessMap: this.textures.rustedSteel?.roughnessMap ? cloneTexRepeat(this.textures.rustedSteel.roughnessMap, 2.8, 1.2) : undefined,
+      normalMap: this.textures.corrugated?.normalMap ? cloneTexRepeat(this.textures.corrugated.normalMap, 4.5, 1.0) : undefined,
+      normalScale: new THREE.Vector2(1.25, 1.25),
+      metalness: 0.34,
+      roughness: 0.68,
+    });
+    applyMaterialUnify(bodyMat, 'level');
     const bodyGeo = new THREE.BoxGeometry(w, h, len);
     if (bodyGeo.attributes.uv) bodyGeo.setAttribute('uv1', bodyGeo.attributes.uv);
     const body = new THREE.Mesh(bodyGeo, bodyMat);
@@ -402,6 +406,215 @@ export class MapBuilder {
       });
     }
     return clone;
+  }
+
+  addPropParts(
+    slug: string,
+    namePatterns: RegExp[],
+    x: number,
+    yBase: number,
+    z: number,
+    rotY = 0,
+    scale = 1.0,
+    collide = false,
+    surface: SurfaceMaterial = 'concrete',
+    bulletPassable = false
+  ): THREE.Group | null {
+    const clone = AssetManager.get().clonePropParts(slug, namePatterns);
+    if (!clone) return null;
+    clone.scale.setScalar(scale);
+    clone.rotation.y = rotY;
+    clone.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(clone);
+    const center = new THREE.Vector3();
+    box.getCenter(center);
+    clone.position.set(x - center.x, yBase - box.min.y, z - center.z);
+    unifyObjectMaterials(clone, 'prop');
+    this.group.add(clone);
+
+    if (collide) {
+      const sz = new THREE.Vector3();
+      box.getSize(sz);
+      const col = this.physics.addBox(
+        x,
+        yBase + sz.y / 2,
+        z,
+        Math.max(0.25, sz.x * 0.92),
+        Math.max(0.25, sz.y * 0.95),
+        Math.max(0.25, sz.z * 0.92),
+        surface
+      );
+      if (bulletPassable) col.bulletPassable = true;
+      else {
+        clone.traverse((o) => {
+          if ((o as THREE.Mesh).isMesh) this.physics.registerMesh(o as THREE.Mesh, surface);
+        });
+      }
+    }
+    return clone;
+  }
+
+  /** Clean straight chain-link fence run using ONLY the panel & post meshes (zero catalog clutter!). */
+  addCleanChainlinkFence(
+    x: number,
+    yBase: number,
+    z: number,
+    panels = 3,
+    rotY = 0,
+    collide = true
+  ): THREE.Group {
+    const fence = new THREE.Group();
+    fence.position.set(x, yBase, z);
+    fence.rotation.y = rotY;
+    const panelW = 2.02;
+    const panelH = 2.15;
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0x3b4148, metalness: 0.72, roughness: 0.48 });
+
+    // Generate crisp alpha-tested diamond chain-link wire texture once
+    const wc = document.createElement('canvas');
+    wc.width = 64;
+    wc.height = 64;
+    const wctx = wc.getContext('2d')!;
+    wctx.clearRect(0, 0, 64, 64);
+    wctx.strokeStyle = 'rgba(130, 140, 150, 0.92)';
+    wctx.lineWidth = 3;
+    wctx.beginPath();
+    wctx.moveTo(0, 32); wctx.lineTo(32, 0); wctx.lineTo(64, 32); wctx.lineTo(32, 64); wctx.closePath();
+    wctx.moveTo(0, 0); wctx.lineTo(64, 64);
+    wctx.moveTo(64, 0); wctx.lineTo(0, 64);
+    wctx.stroke();
+    const wireTex = new THREE.CanvasTexture(wc);
+    wireTex.wrapS = THREE.RepeatWrapping;
+    wireTex.wrapT = THREE.RepeatWrapping;
+    wireTex.repeat.set(panelW * 5.5, panelH * 5.5);
+    wireTex.colorSpace = THREE.SRGBColorSpace;
+    const meshMat = new THREE.MeshStandardMaterial({
+      map: wireTex,
+      alphaTest: 0.35,
+      transparent: false,
+      side: THREE.DoubleSide,
+      metalness: 0.65,
+      roughness: 0.45,
+    });
+
+    const totalW = panels * panelW;
+    for (let i = 0; i <= panels; i++) {
+      const px = -totalW / 2 + i * panelW;
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.038, panelH + 0.08, 8), frameMat);
+      post.position.set(px, (panelH + 0.08) / 2, 0);
+      post.castShadow = true;
+      post.receiveShadow = true;
+      fence.add(post);
+      if (i < panels) {
+        const cx = px + panelW / 2;
+        const wire = new THREE.Mesh(new THREE.PlaneGeometry(panelW - 0.04, panelH - 0.08), meshMat);
+        wire.position.set(cx, panelH / 2, 0);
+        fence.add(wire);
+        const topBar = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, panelW, 6), frameMat);
+        topBar.rotation.z = Math.PI / 2;
+        topBar.position.set(cx, panelH, 0);
+        fence.add(topBar);
+        const botBar = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, panelW, 6), frameMat);
+        botBar.rotation.z = Math.PI / 2;
+        botBar.position.set(cx, 0.08, 0);
+        fence.add(botBar);
+      }
+    }
+    this.group.add(fence);
+
+    if (collide) {
+      const isAlongX = Math.abs(Math.cos(rotY)) >= Math.abs(Math.sin(rotY));
+      const col = this.physics.addBox(
+        x,
+        yBase + panelH / 2,
+        z,
+        isAlongX ? totalW : 0.16,
+        panelH,
+        isAlongX ? 0.16 : totalW,
+        'metal'
+      );
+      col.bulletPassable = true;
+    }
+    return fence;
+  }
+
+  /** Clean vertical steel industrial pipe run with flanges & shutoff valve (never blocks doorways!). */
+  addCleanPipeRun(x: number, yBase: number, z: number, height = 6.2, rotY = 0): THREE.Group {
+    const g = new THREE.Group();
+    g.position.set(x, yBase, z);
+    g.rotation.y = rotY;
+    const pipeMat = new THREE.MeshStandardMaterial({ color: 0x565c62, metalness: 0.72, roughness: 0.48 });
+    const flangeMat = new THREE.MeshStandardMaterial({ color: 0x2c3036, metalness: 0.78, roughness: 0.42 });
+    for (const [px, r] of [[-0.14, 0.075], [0.10, 0.055]] as Array<[number, number]>) {
+      const pipe = new THREE.Mesh(new THREE.CylinderGeometry(r, r, height, 10), pipeMat);
+      pipe.position.set(px, height / 2, 0);
+      pipe.castShadow = true;
+      g.add(pipe);
+      for (let fy = 1.2; fy < height; fy += 2.2) {
+        const fl = new THREE.Mesh(new THREE.CylinderGeometry(r * 1.48, r * 1.48, 0.08, 10), flangeMat);
+        fl.position.set(px, fy, 0);
+        g.add(fl);
+      }
+    }
+    const valve = new THREE.Mesh(
+      new THREE.TorusGeometry(0.11, 0.018, 6, 12),
+      new THREE.MeshStandardMaterial({ color: 0x8a2c22, roughness: 0.65, metalness: 0.35 })
+    );
+    valve.position.set(-0.14, 1.45, 0.14);
+    g.add(valve);
+    this.group.add(g);
+    this.physics.addBox(x, yBase + Math.min(2.6, height) / 2, z, 0.55, Math.min(2.6, height), 0.35, 'metal');
+    return g;
+  }
+
+  /** Clean single-run galvanized rectangular HVAC duct (no Blender kitbash catalog sheet!). */
+  addCleanAirduct(x: number, yBase: number, z: number, length = 7.5, width = 0.85, height = 0.48, rotY = 0): THREE.Group {
+    const g = new THREE.Group();
+    g.position.set(x, yBase, z);
+    g.rotation.y = rotY;
+    const ductMat = new THREE.MeshStandardMaterial({ color: 0x5c636a, metalness: 0.72, roughness: 0.46 });
+    const seamMat = new THREE.MeshStandardMaterial({ color: 0x363b42, metalness: 0.80, roughness: 0.40 });
+    const body = new THREE.Mesh(new THREE.BoxGeometry(width, height, length), ductMat);
+    body.position.set(0, height / 2, 0);
+    body.receiveShadow = true;
+    g.add(body);
+    const seams = Math.max(2, Math.floor(length / 2.4));
+    for (let i = 0; i <= seams; i++) {
+      const sz = -length / 2 + (i / seams) * length;
+      const flange = new THREE.Mesh(new THREE.BoxGeometry(width + 0.07, height + 0.07, 0.06), seamMat);
+      flange.position.set(0, height / 2, sz);
+      g.add(flange);
+    }
+    this.group.add(g);
+    return g;
+  }
+
+  /** Grounded steel utility pole with crossarm & solid collision box. */
+  addUtilityPole(x: number, yBase: number, z: number, height = 5.4, withLamp = false, lampDirX = 0): THREE.Group {
+    const poleMat = new THREE.MeshStandardMaterial({ color: 0x2a2e33, metalness: 0.72, roughness: 0.62 });
+    const g = new THREE.Group();
+    g.position.set(x, yBase, z);
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.125, height, 10), poleMat);
+    pole.position.y = height / 2;
+    pole.castShadow = true;
+    pole.receiveShadow = true;
+    g.add(pole);
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.08, 0.08), poleMat);
+    arm.position.y = height - 0.25;
+    g.add(arm);
+    if (withLamp) {
+      const reach = lampDirX === 0 ? 0.65 : Math.sign(lampDirX) * 0.75;
+      const boom = new THREE.Mesh(new THREE.BoxGeometry(Math.abs(reach) + 0.1, 0.06, 0.06), poleMat);
+      boom.position.set(reach / 2, height - 0.08, 0);
+      g.add(boom);
+      const hood = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.10, 0.22), poleMat);
+      hood.position.set(reach, height - 0.14, 0);
+      g.add(hood);
+    }
+    this.group.add(g);
+    this.physics.addBox(x, yBase + height / 2, z, 0.34, height, 0.34, 'metal');
+    this.physics.registerMesh(pole, 'metal');
+    return g;
   }
 
   addCable(start: [number, number, number], end: [number, number, number], sag = 0.65): void {
@@ -662,17 +875,22 @@ export class MapBuilder {
     trunk.receiveShadow = true;
     tree.add(trunk);
 
-    // 4 primary angled limbs branching from mid-trunk
+    // Solid trunk collision & bullet-stop registration!
+    const trunkColW = Math.max(0.52, rBot * 2.5);
+    this.physics.addBox(x, yBase + Math.min(4.2, trunkH) / 2, z, trunkColW, Math.min(4.2, trunkH), trunkColW, 'wood');
+    this.physics.registerMesh(trunk, 'wood');
+
+    // 4 primary angled limbs sharply tapered & seated deeper inside the trunk axis
     const limbCount = 4;
     for (let i = 0; i < limbCount; i++) {
       const ang = (i / limbCount) * Math.PI * 2 + rng(i) * 0.7;
       const ly = trunkH * (0.50 + i * 0.10);
       const lLen = height * (0.28 + rng(i + 10) * 0.12);
       const limb = new THREE.Mesh(
-        new THREE.CylinderGeometry(rTop * 0.55, rBot * 0.36, lLen, 5, 1),
+        new THREE.CylinderGeometry(rTop * 0.14, rBot * 0.30, lLen, 5, 1),
         barkMat
       );
-      limb.position.set(Math.cos(ang) * lLen * 0.32, ly + lLen * 0.22, Math.sin(ang) * lLen * 0.32);
+      limb.position.set(Math.cos(ang) * lLen * 0.18, ly + lLen * 0.20, Math.sin(ang) * lLen * 0.18);
       limb.rotation.order = 'YXZ';
       limb.rotation.y = -ang + Math.PI / 2;
       limb.rotation.z = 0.72 + rng(i + 20) * 0.26;
@@ -707,10 +925,11 @@ export class MapBuilder {
     cardGeo.computeVertexNormals();
 
     const tiers = [
-      { y: 0.44, r: 0.23, count: 4, w: 0.44, h: 0.34, pitch: 0.42 },
-      { y: 0.59, r: 0.20, count: 5, w: 0.46, h: 0.36, pitch: 0.26 },
-      { y: 0.74, r: 0.14, count: 4, w: 0.38, h: 0.32, pitch: 0.12 },
-      { y: 0.88, r: 0.05, count: 3, w: 0.30, h: 0.28, pitch: -0.25 },
+      { y: 0.38, r: 0.20, count: 5, w: 0.42, h: 0.32, pitch: 0.52 },
+      { y: 0.49, r: 0.23, count: 5, w: 0.46, h: 0.35, pitch: 0.38 },
+      { y: 0.62, r: 0.20, count: 5, w: 0.46, h: 0.36, pitch: 0.24 },
+      { y: 0.76, r: 0.14, count: 4, w: 0.38, h: 0.32, pitch: 0.12 },
+      { y: 0.89, r: 0.05, count: 3, w: 0.30, h: 0.28, pitch: -0.25 },
     ];
     let idx = 0;
     for (const tier of tiers) {

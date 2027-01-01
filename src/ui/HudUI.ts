@@ -331,8 +331,68 @@ export class HudUI {
       })
       .join('&nbsp;&nbsp;•&nbsp;&nbsp;');
 
+    const scoped = engine.vm.scopeBlend > 0.05 && p.alive;
+    const scopeSvg = scoped
+      ? engine.vm.scopeType === 'pso1'
+        ? `<svg class="scope-reticle" viewBox="-200 -200 400 400" xmlns="http://www.w3.org/2000/svg">
+            <line x1="-195" y1="0" x2="-18" y2="0" stroke="#080a0c" stroke-width="2.2"/>
+            <line x1="18" y1="0" x2="195" y2="0" stroke="#080a0c" stroke-width="2.2"/>
+            <line x1="0" y1="106" x2="0" y2="195" stroke="#080a0c" stroke-width="1.4" opacity="0.5"/>
+            ${[-120,-80,-40,40,80,120].map((x) => `<line x1="${x}" y1="-6" x2="${x}" y2="6" stroke="#080a0c" stroke-width="1.5"/>`).join('')}
+            <polyline points="-10,12 0,0 10,12" fill="none" stroke="#ff3828" stroke-width="2.4" stroke-linejoin="miter"/>
+            <polyline points="-7,38 0,29 7,38" fill="none" stroke="#ff3828" stroke-width="1.8" opacity="0.85"/>
+            <polyline points="-7,66 0,57 7,66" fill="none" stroke="#ff3828" stroke-width="1.8" opacity="0.75"/>
+            <polyline points="-7,94 0,85 7,94" fill="none" stroke="#ff3828" stroke-width="1.8" opacity="0.65"/>
+            <path d="M -132 108 Q -88 102 -50 70" fill="none" stroke="#080a0c" stroke-width="1.8"/>
+            <line x1="-132" y1="108" x2="-48" y2="108" stroke="#080a0c" stroke-width="1.5"/>
+            <text x="-132" y="122" fill="#182026" font-family="monospace" font-size="11" font-weight="700">1.7m</text>
+          </svg>`
+        : `<svg class="scope-reticle" viewBox="-200 -200 400 400" xmlns="http://www.w3.org/2000/svg">
+            <line x1="-195" y1="0" x2="-12" y2="0" stroke="#080a0c" stroke-width="1.5"/>
+            <line x1="12" y1="0" x2="195" y2="0" stroke="#080a0c" stroke-width="1.5"/>
+            <line x1="0" y1="-195" x2="0" y2="-12" stroke="#080a0c" stroke-width="1.5"/>
+            <line x1="0" y1="12" x2="0" y2="195" stroke="#080a0c" stroke-width="1.5"/>
+            <line x1="-195" y1="0" x2="-142" y2="0" stroke="#080a0c" stroke-width="5.2"/>
+            <line x1="142" y1="0" x2="195" y2="0" stroke="#080a0c" stroke-width="5.2"/>
+            <line x1="0" y1="-195" x2="0" y2="-142" stroke="#080a0c" stroke-width="5.2"/>
+            <line x1="0" y1="142" x2="0" y2="195" stroke="#080a0c" stroke-width="5.2"/>
+            ${[-108,-78,-48,-24,24,48,78,108].map((t) => `<circle cx="${t}" cy="0" r="2.1" fill="#080a0c"/><circle cx="0" cy="${t}" r="2.1" fill="#080a0c"/>`).join('')}
+            ${[32,62,92,122].map((y, i) => `<line x1="${-(9 - i)}" y1="${y}" x2="${9 - i}" y2="${y}" stroke="#080a0c" stroke-width="1.4"/>`).join('')}
+            <circle cx="0" cy="0" r="2.6" fill="#ff2d20"/>
+          </svg>`
+      : '';
+
+    const scopeHtml = scoped
+      ? `<div class="sniper-scope-surround" style="opacity:${engine.vm.scopeBlend.toFixed(3)};"></div>
+         <div class="scope-aperture" style="opacity:${engine.vm.scopeBlend.toFixed(3)};transform:translate(${(engine.vm.scopeSwayX * 1400).toFixed(1)}px, ${(engine.vm.scopeSwayY * 1400).toFixed(1)}px);">
+           ${scopeSvg}
+           <div class="scope-readout">${engine.vm.currentZoom.toFixed(1)}× &nbsp;•&nbsp; ${engine.vm.scopeType === 'pso1' ? 'PSO-1 4×24' : 'MIL-DOT FFP'}</div>
+         </div>`
+      : '';
+
+    const iffMarkers = p.alive && !scoped ? engine.getProjectedIndicators() : [];
+    const iffSizeClass = `iff-size-${s.gameplay.iffIndicatorSize}`;
+    const iffHtml = iffMarkers.length > 0
+      ? `<div id="hud-iff-layer">
+          ${iffMarkers.map((m) => {
+            const isAlly = m.team === 'alpha';
+            const cls = isAlly ? 'ally' : 'enemy';
+            const glyph = isAlly ? '▼' : '◆';
+            const hpColor = isAlly ? '#4cc9f0' : '#ef4444';
+            const shortLabel = m.name.includes('"') ? m.name.split('"')[1] : m.name;
+            return `<div class="iff-marker ${cls} ${iffSizeClass} ${m.occluded ? 'occluded' : ''}" style="left:${m.xPct.toFixed(2)}%;top:${m.yPct.toFixed(2)}%;">
+              ${s.gameplay.iffShowNames ? `<div class="iff-label">${shortLabel} <span>${m.dist}M</span></div>` : ''}
+              <div class="iff-glyph">${glyph}</div>
+              ${s.gameplay.iffShowHealth ? `<div class="iff-hp"><div class="iff-hp-fill" style="width:${Math.round(m.hpFrac * 100)}%;background:${hpColor};"></div></div>` : ''}
+            </div>`;
+          }).join('')}
+        </div>`
+      : '';
+
     this.liveLayer.innerHTML = `
+      ${scopeHtml}
       <div class="hud-layer">
+        ${iffHtml}
         ${osdHtml}
         ${telHtml}
 
@@ -359,7 +419,7 @@ export class HudUI {
           `).join('')}
         </div>
 
-        ${s.gameplay.crosshair !== 'off' && p.isAds === false && p.alive && !(wStats.hasLaser && engine.vm.laserOn) ? `
+        ${s.gameplay.crosshair !== 'off' && p.isAds === false && !scoped && p.alive && !(wStats.hasLaser && engine.vm.laserOn) ? `
           <div class="crosshair"><div class="ch-dot"></div></div>
         ` : ''}
 
@@ -400,7 +460,7 @@ export class HudUI {
 
         <div class="hud-weapon" style="opacity:${ammoOpacity};">
           <div class="mono muted" style="font-size:10px;letter-spacing:0.14em;">
-            ${wDef.caliber.toUpperCase()} • ${(wDef.fireModes[wState.fireModeIndex] ?? 'auto').toUpperCase()}${wStats.suppressed ? ' • SUPP' : ''}
+            ${wDef.caliber.toUpperCase()} • ${wDef.boltAction ? 'BOLT' : (wDef.fireModes[wState.fireModeIndex] ?? 'auto').toUpperCase()}${wStats.suppressed ? ' • SUPP' : ''}
           </div>
           <div style="font-family:var(--font-display);font-size:18px;font-weight:700;letter-spacing:0.08em;">${wDef.shortName}</div>
           <div class="ammo-big">

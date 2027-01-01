@@ -36,11 +36,14 @@ export interface ArticulatedCharacter {
     reload?: THREE.AnimationAction;
     hit?: THREE.AnimationAction;
     death?: THREE.AnimationAction;
+    downed?: THREE.AnimationAction;
     attack?: THREE.AnimationAction;
     spotted?: THREE.AnimationAction;
   };
   currentAction?: THREE.AnimationAction;
   deathPlayed?: boolean;
+  deathVariant?: number;
+  deathDropY?: number;
   recoilKick?: number;
   isRigged?: boolean;
   lastTime?: number;
@@ -119,9 +122,11 @@ function findBoneByBase(root: THREE.Object3D, baseName: string): THREE.Object3D 
 function retargetMixamoClip(
   srcClip: THREE.AnimationClip,
   tacScene: THREE.Object3D,
-  milScene: THREE.Object3D | null
+  milScene: THREE.Object3D | null,
+  rigKey = 'tac'
 ): THREE.AnimationClip {
-  const cached = retargetedClipCache.get(srcClip.name);
+  const cacheKey = `${rigKey}:${srcClip.name}`;
+  const cached = retargetedClipCache.get(cacheKey);
   if (cached) return cached;
 
   const boneMap = new Map<string, string>();
@@ -169,7 +174,7 @@ function retargetMixamoClip(
     tracks.push(new THREE.QuaternionKeyframeTrack(`${targetName}.quaternion`, tr.times.slice(), vals));
   }
   const clip = new THREE.AnimationClip(srcClip.name, srcClip.duration, tracks);
-  retargetedClipCache.set(srcClip.name, clip);
+  retargetedClipCache.set(cacheKey, clip);
   return clip;
 }
 
@@ -312,6 +317,7 @@ export function buildOperatorModel(
       reload: prep(['reload'], true),
       hit: prep(['hit'], true),
       death: prep(['death'], true),
+      downed: prep(['downed'], true),
     };
     const startAction = actions.idle ?? actions.walk;
     if (startAction) {
@@ -323,7 +329,8 @@ export function buildOperatorModel(
     return {
       root, bodyPivot, headPivot, leftArm, rightArm, leftLeg, rightLeg,
       muzzlePoint, rifleMount, baseRiflePos, hitMeshes, mixer, actions,
-      currentAction: startAction, deathPlayed: false, recoilKick: 0, isRigged: true, lastTime: 0,
+      currentAction: startAction, deathPlayed: false, deathVariant: 0, deathDropY: 0.78,
+      recoilKick: 0, isRigged: true, lastTime: 0,
     };
   }
 
@@ -442,12 +449,27 @@ export function buildZombieModel(
       spottedAct.setLoop(THREE.LoopOnce, 1);
       spottedAct.clampWhenFinished = false;
     }
+    // Retarget Mixamo death & downed clips from soldier_mil onto zombie_hazmat!
+    const milSrc = assets.characters.get('soldier_mil') ?? null;
+    const prepZDeath = (nm: string): THREE.AnimationAction | undefined => {
+      if (!milSrc) return undefined;
+      const c = milSrc.animations.find((a) => a.name.toLowerCase() === nm);
+      if (!c) return undefined;
+      const rc = retargetMixamoClip(c, model, milSrc.scene, 'zombie');
+      if (rc.tracks.length < 4) return undefined;
+      const act = mixer.clipAction(rc);
+      act.setLoop(THREE.LoopOnce, 1);
+      act.clampWhenFinished = true;
+      return act;
+    };
     const actions = {
       idle: idleClip ? mixer.clipAction(idleClip) : undefined,
       walk: walkClip ? mixer.clipAction(walkClip) : undefined,
       run: walkClip ? mixer.clipAction(walkClip) : undefined,
       attack: attackAct,
       spotted: spottedAct,
+      death: prepZDeath('death'),
+      downed: prepZDeath('downed'),
     };
     const startAction = actions.walk ?? actions.idle;
     if (startAction) {
@@ -458,7 +480,8 @@ export function buildZombieModel(
     const hitMeshes = createInvisibleHitboxes(bodyPivot, entityId, scale, archetype === 'brute' ? 'armor' : 'torso');
     return {
       root, bodyPivot, headPivot, leftArm, rightArm, leftLeg, rightLeg,
-      muzzlePoint, hitMeshes, mixer, actions, currentAction: startAction, deathPlayed: false, isRigged: true, lastTime: 0,
+      muzzlePoint, hitMeshes, mixer, actions, currentAction: startAction,
+      deathPlayed: false, deathVariant: 0, deathDropY: 0.74 * scale, isRigged: true, lastTime: 0,
     };
   }
 
@@ -490,25 +513,57 @@ export function animateCharacter(
   c.lastTime = time;
 
   if (!alive) {
-    if (c.isRigged && c.mixer && c.actions?.death && !isZombie) {
+    const dropT = Math.min(1, deathTime / 0.62);
+    const ease = dropT * dropT * (3 - 2 * dropT);
+    const sideSign = (c.deathVariant ?? 0) % 2 === 0 ? 1 : -1;
+
+    if (c.isRigged && c.mixer && (c.actions?.death || c.actions?.downed)) {
       if (!c.deathPlayed) {
         c.deathPlayed = true;
-        transitionAction(c, c.actions.death, 0.12);
+        const deathAct =
+          (c.deathVariant ?? 0) % 2 === 1 && c.actions.downed
+            ? c.actions.downed
+            : (c.actions.death ?? c.actions.downed);
+        if (deathAct) {
+          deathAct.timeScale = 1.15;
+          transitionAction(c, deathAct, 0.12);
+        }
       }
       c.mixer.update(dt);
-      if (c.rifleMount) c.rifleMount.visible = false;
+      // Realistic gravity drop-to-ground so fallen corpses rest flat ON the floor (not floating!)
+      const dropTarget = c.deathDropY ?? 0.78;
+      c.bodyPivot.position.y = -ease * dropTarget;
+      c.bodyPivot.rotation.z = sideSign * 0.12 * ease;
+      // Drop operator's rifle beside the body under gravity instead of vanishing it
+      if (c.rifleMount && c.baseRiflePos) {
+        c.rifleMount.visible = true;
+        const fallY = Math.max(0.06, c.baseRiflePos.y - 4.9 * deathTime * deathTime);
+        c.rifleMount.position.set(
+          c.baseRiflePos.x + 0.34 * ease,
+          fallY,
+          c.baseRiflePos.z + 0.14 * ease
+        );
+        c.rifleMount.rotation.set(0.08 * ease, 0.45 * ease, 1.48 * ease);
+      }
       return;
     }
     const fall = Math.min(1, deathTime * 2.8);
     c.bodyPivot.rotation.x = -fall * (Math.PI * 0.48);
-    c.bodyPivot.position.y = -fall * 0.12;
+    c.bodyPivot.rotation.z = sideSign * 0.15 * fall;
+    c.bodyPivot.position.y = -fall * 0.18;
     return;
   }
 
   c.deathPlayed = false;
   c.bodyPivot.rotation.x = 0;
+  c.bodyPivot.rotation.z = 0;
   c.bodyPivot.position.y = 0;
-  if (c.rifleMount) c.rifleMount.visible = true;
+  if (c.rifleMount && c.baseRiflePos) {
+    c.rifleMount.visible = true;
+    c.rifleMount.position.x = c.baseRiflePos.x;
+    c.rifleMount.rotation.y = 0;
+    c.rifleMount.rotation.z = 0;
+  }
 
   if (c.isRigged && c.mixer && c.actions) {
     let desired: THREE.AnimationAction | undefined;

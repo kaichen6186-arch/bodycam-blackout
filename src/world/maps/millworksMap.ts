@@ -35,18 +35,30 @@ export function buildMillworksMap(
     { minX: -18, maxX: 18, minY: 0, maxY: 8.5, minZ: -22, maxZ: 8 },
   ]);
 
-  // Cracked overcast 2K asphalt yard + grimy interior concrete slab + sealed rear yard behind factory!
+  // Cracked overcast 2K asphalt yard + grimy interior concrete slab + sealed rear yard (consistent y=0!)
   b.addFloor(0, 0, -7, 36, 30, wallDark, 'concrete', 5.0, 0.5, false, 0x9c9e9a);
-  b.addFloor(0, 0.02, 18.5, 70, 22, asphaltTex, 'asphalt', 4.6, 0.4, false, 0x9aa0a6);
-  b.addFloor(0, 0.01, -25.5, 38, 8, groundTex, 'concrete', 5.2, 0.5, false, 0x8d8e8a);
-  b.addFloor(-26.5, 0.01, -6, 17, 46, groundTex, 'concrete', 5.2, 0.4, false, 0x8d8e8a);
-  b.addFloor(26.5, 0.01, -6, 17, 46, groundTex, 'concrete', 5.2, 0.4, false, 0x8d8e8a);
+  b.addFloor(0, 0, 18.5, 70, 22, asphaltTex, 'asphalt', 4.6, 0.4, false, 0x9aa0a6);
+  b.addFloor(0, 0, -25.5, 38, 8, groundTex, 'concrete', 5.2, 0.5, false, 0x8d8e8a);
+  b.addFloor(-26.5, 0, -6, 17, 46, groundTex, 'concrete', 5.2, 0.4, false, 0x8d8e8a);
+  b.addFloor(26.5, 0, -6, 17, 46, groundTex, 'concrete', 5.2, 0.4, false, 0x8d8e8a);
 
-  // Outer perimeter compound walls (height 5.8m so dense forest trees tower dramatically behind!)
-  b.addBox(0, 2.9, -29, 70, 5.8, 0.7, wallConc, 'concrete', { tileSize: 5.5, color: 0x8c8f92 });
-  b.addBox(0, 2.9, 29, 70, 5.8, 0.7, wallConc, 'concrete', { tileSize: 5.5, color: 0x8c8f92 });
-  b.addBox(-35, 2.9, 0, 0.7, 5.8, 58, wallConc, 'concrete', { tileSize: 5.5, color: 0x8c8f92 });
-  b.addBox(35, 2.9, 0, 0.7, 5.8, 58, wallConc, 'concrete', { tileSize: 5.5, color: 0x8c8f92 });
+  // Outer perimeter compound walls with buttress pilasters & coping caps (never flat dark slabs!)
+  b.addBox(0, 2.9, -29, 70, 5.8, 0.7, wallConc, 'concrete', { tileSize: 5.5, color: 0xa2a6aa });
+  b.addBox(0, 2.9, 29, 70, 5.8, 0.7, wallConc, 'concrete', { tileSize: 5.5, color: 0xa2a6aa });
+  b.addBox(-35, 2.9, 0, 0.7, 5.8, 58, wallConc, 'concrete', { tileSize: 5.5, color: 0xa2a6aa });
+  b.addBox(35, 2.9, 0, 0.7, 5.8, 58, wallConc, 'concrete', { tileSize: 5.5, color: 0xa2a6aa });
+  for (const wx of [-28, -18, -8, 8, 18, 28]) {
+    b.addBox(wx, 2.9, -28.55, 0.65, 5.8, 0.35, wallDark, 'concrete', { tileSize: 4.5, color: 0x808488, collide: false });
+    b.addBox(wx, 2.9, 28.55, 0.65, 5.8, 0.35, wallDark, 'concrete', { tileSize: 4.5, color: 0x808488, collide: false });
+  }
+  for (const wz of [-20, -10, 0, 10, 20]) {
+    b.addBox(-34.55, 2.9, wz, 0.35, 5.8, 0.65, wallDark, 'concrete', { tileSize: 4.5, color: 0x808488, collide: false });
+    b.addBox(34.55, 2.9, wz, 0.35, 5.8, 0.65, wallDark, 'concrete', { tileSize: 4.5, color: 0x808488, collide: false });
+  }
+  b.addBox(0, 5.9, -29, 70.6, 0.22, 0.92, wallDark, 'concrete', { tileSize: 5.0, color: 0x62666b, collide: false });
+  b.addBox(0, 5.9, 29, 70.6, 0.22, 0.92, wallDark, 'concrete', { tileSize: 5.0, color: 0x62666b, collide: false });
+  b.addBox(-35, 5.9, 0, 0.92, 0.22, 58.6, wallDark, 'concrete', { tileSize: 5.0, color: 0x62666b, collide: false });
+  b.addBox(35, 5.9, 0, 0.92, 0.22, 58.6, wallDark, 'concrete', { tileSize: 5.0, color: 0x62666b, collide: false });
 
   // Central Factory Turbine Hall (x: -18..18, z: -22..8, height 8.2m) — muted weathered concrete (NOT chalky white!)
   b.addWallWithDoor(-18, 0, -7, 30, 8.2, 0.55, 'z', 4, 4.2, 3.8, brickTex, 'concrete', 3.2, 0x7a7068);
@@ -72,8 +84,8 @@ export function buildMillworksMap(
   // Rooftop industrial HVAC & pipes
   b.addBox(-12, 9.0, 4, 3.4, 1.25, 2.2, textures.rustedSteel, 'metal', { color: 0x525860, collide: false });
   b.addBox(11, 8.9, 2.5, 2.8, 1.05, 1.8, textures.rustedSteel, 'metal', { color: 0x4c525a, collide: false });
-  b.addProp('modular_airduct_rectangular_01', -4, 8.2, 6.8, 0, 1.25, false, 'metal');
-  b.addProp('modular_airduct_rectangular_01', 4, 8.2, 6.8, Math.PI, 1.25, false, 'metal');
+  b.addCleanAirduct(-4, 8.2, 6.8, 6.2, 1.1, 0.65, Math.PI / 2);
+  b.addCleanAirduct(4, 8.2, 6.8, 6.2, 1.1, 0.65, Math.PI / 2);
 
   // Asymmetric weathered bay shutters + steel roll-box headers (ZERO floating posters in right bay!)
   const bayShut = b.addProp('bay_shutter', -9, 2.5, 8.15, 0, 1.05, false, 'metal');
@@ -102,7 +114,7 @@ export function buildMillworksMap(
   b.addProp('security_light', 9, 4.75, 8.52, 0, 1.15, false, 'metal');
   b.addProp('utility_box_01', -2.6, 1.1, 8.38, 0, 1.2, false, 'metal');
   b.addProp('utility_box_02', 2.8, 1.1, 8.38, 0, 1.2, false, 'metal');
-  b.addProp('modular_industrial_pipes_01', -17.3, 0, 8.6, 0, 1.85, false, 'metal');
+  b.addCleanPipeRun(-17.2, 0, 8.65, 6.2, 0);
   b.addProp('overhead_crane', 0, 5.8, -8.5, 0, 0.9, false, 'metal');
 
   // Authentic dark Leaking003 water-runoff streaks under roofline, AC brackets & interior walls!
@@ -111,11 +123,11 @@ export function buildMillworksMap(
   }
   b.addLeakDecal(-14.8, 3.6, 8.30, 1.4, 2.4, 0, 0.78, 0x22201b);
   b.addLeakDecal(3.4, 3.9, 8.30, 1.3, 2.4, 0, 0.78, 0x22201b);
-  // Interior leak streaks & pipe run breaking bare greybox hall walls
+  // Interior leak streaks & clean wall-mounted pipe run (keeps west doorway completely clear!)
   for (const ix of [-12, -4, 4, 12]) {
     b.addLeakDecal(ix, 5.6, -21.70, 2.4, 4.2, 0, 0.82, 0x1e211c);
   }
-  b.addProp('modular_industrial_pipes_01', -17.4, 0, -3.0, Math.PI / 2, 1.75, false, 'metal');
+  b.addCleanPipeRun(-17.45, 0, -14.0, 6.0, Math.PI / 2);
   b.addProp('barrel_stove', -8.0, 0, -5.5, 0.4, 1.15, true, 'metal');
   b.addProp('cardboard_box_01', 6.8, 0, -5.2, 0.25, 1.25, false, 'wood');
   // Subtle oil/crack floor decals + dense rubble piles breaking flat asphalt!
@@ -136,10 +148,12 @@ export function buildMillworksMap(
   for (const bx of [-12, -4, 4, 12]) {
     b.addBox(bx, 8.15, -7, 0.45, 0.55, 8.4, textures.rustedSteel, 'metal');
   }
-  // Skylight steel truss cross-mullions + visible dusty volumetric light shafts!
+  // Skylight steel truss cross-mullions & perimeter roof curbs (zero floating beams!)
   for (const tz of [-10, -7, -4]) {
     b.addBox(0, 8.15, tz, 35.6, 0.20, 0.22, textures.rustedSteel, 'metal', { collide: false });
   }
+  b.addBox(0, 8.28, -10.9, 36.2, 0.34, 0.28, textures.rustedSteel, 'metal', { collide: false });
+  b.addBox(0, 8.28, -3.1, 36.2, 0.34, 0.28, textures.rustedSteel, 'metal', { collide: false });
   if (!isBlackout) {
     b.addGodRayShaft(-7.5, 8.0, -7, 8.0, 4.8, 0xf2f6fa, 0.11);
     b.addGodRayShaft(6.0, 8.0, -7, 8.0, 4.8, 0xf2eee4, 0.095);
@@ -194,12 +208,22 @@ export function buildMillworksMap(
   b.addExplosiveBarrel(6.5, 0, -8.5);
   b.addExplosiveBarrel(0.5, 3.8, -18.2);
 
-  // Exterior courtyard cover & dense photogrammetric clutter!
+  // Exterior courtyard cover & dense photogrammetric clutter (with solid collision!)
   b.addShippingContainer(-14, 0, 18.5, 'red', Math.PI / 2);
   b.addShippingContainer(14, 0, 18.5, 'olive', Math.PI / 2);
   b.addShippingContainer(-26, 0, 4, 'blue', 0);
   b.addShippingContainer(26, 0, -4, 'red', 0);
   b.addShippingContainer(26, 0, -16, 'olive', 0);
+  // Rear & side alley tactical cover so perimeter corridors feel grounded & playable
+  b.addCrateStack(-24.5, 0, -14, 2);
+  b.addSandbagWall(-24.5, 0, -6.5, 3.6, 'x');
+  b.addCrateStack(24.5, 0, 6.5, 2);
+  b.addSandbagWall(25.5, 0, 13.5, 3.2, 'x');
+  b.addCrateStack(-8.5, 0, -25.5, 2);
+  b.addSandbagWall(8.5, 0, -25.5, 3.6, 'z');
+  b.addRubbleCluster(-25, 0, -18, 1.8, 8);
+  b.addRubbleCluster(25, 0, 10, 1.6, 8);
+  b.addRubbleCluster(0, 0, -25.5, 2.0, 9);
   b.addSandbagWall(-1.2, 0, 16.8, 3.2, 'x');
   b.addSandbagWall(2.8, 0, 17.8, 2.6, 'x');
   b.addBurnedCar(7.5, 0, 21.5, 0.42);
@@ -207,14 +231,14 @@ export function buildMillworksMap(
   b.addProp('Barrel_01', 4.8, 0, 9.8, 0, 1.1, true, 'metal');
   b.addProp('Barrel_02', 5.6, 0, 10.3, 1.2, 1.08, true, 'metal');
   b.addProp('barrel_stove', -10.8, 0, 12.2, 0.3, 1.15, true, 'metal');
-  b.addProp('old_tyre', -4.2, 0, 10.4, 0.8, 1.15, false, 'concrete');
-  b.addProp('old_tyre', -3.6, 0, 10.8, -0.5, 1.15, false, 'concrete');
-  b.addProp('old_tyre', 12.2, 0, 10.5, 0.2, 1.15, false, 'concrete');
+  b.addProp('old_tyre', -4.2, 0, 10.4, 0.8, 1.15, true, 'concrete');
+  b.addProp('old_tyre', -3.6, 0, 10.8, -0.5, 1.15, true, 'concrete');
+  b.addProp('old_tyre', 12.2, 0, 10.5, 0.2, 1.15, true, 'concrete');
   b.addProp('rusted_wheel_rim_01', 6.4, 0, 15.2, 0.7, 1.15, false, 'metal');
-  b.addProp('propane_tank', -13.2, 0, 9.4, 0.4, 1.1, false, 'metal');
-  b.addProp('metal_trash_can', 12.5, 0, 9.3, -0.2, 1.1, false, 'metal');
-  b.addProp('cardboard_box_01', -11.6, 0, 9.5, 0.6, 1.2, false, 'wood');
-  b.addProp('cardboard_box_01', 11.4, 0, 9.6, -0.4, 1.15, false, 'wood');
+  b.addProp('propane_tank', -13.2, 0, 9.4, 0.4, 1.1, true, 'metal');
+  b.addProp('metal_trash_can', 12.5, 0, 9.3, -0.2, 1.1, true, 'metal');
+  b.addProp('cardboard_box_01', -11.6, 0, 9.5, 0.6, 1.2, true, 'wood');
+  b.addProp('cardboard_box_01', 11.4, 0, 9.6, -0.4, 1.15, true, 'wood');
   b.addProp('wooden_crate_02', -4.4, 0, 14.8, 0.25, 1.2, true, 'wood');
   b.addProp('ammo_box', -3.6, 0, 15.6, -0.3, 1.4, false, 'metal');
   b.addProp('cement_bag', 5.2, 0, 15.5, 0.4, 1.25, false, 'concrete');
@@ -222,24 +246,17 @@ export function buildMillworksMap(
   b.addProp('metal_jerrycan_green', 2.4, 0, 16.2, -0.6, 1.2, false, 'metal');
   b.addProp('trashbag', -12.6, 0, 9.2, 0.3, 1.25, false, 'concrete');
   b.addProp('trashbag', -13.1, 0, 9.5, 1.5, 1.1, false, 'concrete');
-  b.addProp('water_manhole_cover', -1.5, 0.025, 13.8, 0, 1.0, false, 'metal');
-  b.addProp('water_manhole_cover', 5.5, 0.025, 12.8, 0.5, 1.0, false, 'metal');
-  // Grounded steel utility poles terminating the overhead power cables cleanly (replaces broken/missing street_lamp GLBs)
-  const poleMat = new THREE.MeshStandardMaterial({ color: 0x2a2e33, metalness: 0.72, roughness: 0.62 });
-  for (const px of [-18.5, 18.5]) {
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 5.4, 10), poleMat);
-    pole.position.set(px, 2.7, 16.5);
-    pole.castShadow = true;
-    pole.receiveShadow = true;
-    b.group.add(pole);
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.08, 0.08), poleMat);
-    arm.position.set(px, 5.15, 16.5);
-    b.group.add(arm);
-  }
-  b.addProp('modular_chainlink_fence', -10.5, 0, 26.5, 0, 1.1, false, 'metal');
-  b.addProp('modular_chainlink_fence', 10.5, 0, 26.5, 0, 1.1, false, 'metal');
-  b.addProp('rock_moss_set_01', -17.0, 0, 13.5, 0.8, 0.85, false, 'concrete');
-  b.addProp('rock_moss_set_01', 16.8, 0, 14.0, 2.1, 0.75, false, 'concrete');
+  b.addProp('water_manhole_cover', -1.5, 0.005, 13.8, 0, 1.0, false, 'metal');
+  b.addProp('water_manhole_cover', 5.5, 0.005, 12.8, 0.5, 1.0, false, 'metal');
+  // Grounded steel utility poles WITH collision terminating overhead cables cleanly
+  b.addUtilityPole(-18.5, 0, 16.5, 5.4);
+  b.addUtilityPole(18.5, 0, 16.5, 5.4);
+  // Clean straight chain-link fence runs with bullet-passable collision (zero catalog clutter!)
+  b.addCleanChainlinkFence(-10.5, 0, 26.8, 3, 0, true);
+  b.addCleanChainlinkFence(10.5, 0, 26.8, 3, 0, true);
+  // Individual boulders with solid collision (no 6-rock spread catalog!)
+  b.addPropParts('rock_moss_set_01', [/rock01$/], -17.0, 0, 13.5, 0.8, 0.9, true, 'concrete');
+  b.addPropParts('rock_moss_set_01', [/rock02$/], 16.8, 0, 14.0, 2.1, 0.85, true, 'concrete');
   b.addExplosiveBarrel(-9.5, 0, 19.5);
   b.addExplosiveBarrel(22, 0, 6);
 
@@ -264,27 +281,27 @@ export function buildMillworksMap(
     [-38, 4, 14.2, 0x626d56, false], [-37, 18, 13.4, 0x555f4c, false],
     [38, -20, 15.0, 0x525d48, false], [39, -8, 14.2, 0x616b55, false],
     [38, 6, 15.8, 0x4e5846, false], [37, 18, 13.6, 0x5a644f, false],
-    [-25, 13, 11.2, 0x5f6954, true], [25, 12, 11.8, 0x525c48, true],
-    [-23, -12, 12.6, 0x58624e, true], [23, -14, 12.2, 0x4f5946, true],
+    [-27, 15, 11.2, 0x5f6954, true], [27, 15, 11.8, 0x525c48, true],
+    [-28, -14, 12.6, 0x58624e, true], [28, -14, 12.2, 0x4f5946, true],
     [-29, 24, 10.6, 0x606b54, false], [29, 24, 10.8, 0x56604b, false],
   ];
   for (const [tx, tz, h, tint, sh] of treeSpots) {
     b.addRealisticTree(tx, 0, tz, h, sh, tint);
   }
 
-  // Overgrown bushes, ferns, tall weeds & grass erupting from concrete cracks & along yard walls!
+  // Overgrown bushes, ferns & weeds kept strictly along wall foundations/curbs (ZERO weeds in open wet asphalt!)
   const weedSpots: Array<[string, number, number, number]> = [
-    ['shrub_02', -16.8, 9.2, 1.1], ['shrub_02', 16.5, 9.2, 1.15],
-    ['shrub_02', -18.5, 15.2, 0.95], ['shrub_02', 18.2, 14.8, 1.0],
-    ['fern_02', -14.2, 10.0, 1.2], ['fern_02', 14.4, 9.8, 1.15],
-    ['weed_plant_02', -7.2, 16.2, 1.4], ['weed_plant_02', 3.4, 16.9, 1.35],
-    ['weed_plant_02', -11.5, 14.8, 1.5], ['weed_plant_02', 8.8, 13.5, 1.4],
-    ['grass_medium_01', -3.5, 16.8, 1.6], ['grass_medium_02', 1.8, 17.5, 1.5],
-    ['grass_medium_01', -16.0, 11.2, 1.8], ['grass_medium_02', 15.6, 11.4, 1.8],
-    ['grass_medium_01', -10.5, 8.9, 1.5], ['grass_medium_02', 10.5, 8.9, 1.5],
-    ['grass_medium_01', -6.2, 8.8, 1.4], ['grass_medium_02', 6.2, 8.8, 1.4],
-    ['grass_medium_01', -20.5, 18.2, 1.9], ['grass_medium_02', 20.5, 18.2, 1.9],
-    ['weed_plant_02', 0.2, 8.7, 1.3], ['grass_medium_01', -0.4, 17.2, 1.5],
+    ['shrub_02', -16.8, 9.0, 1.1], ['shrub_02', 16.5, 9.0, 1.15],
+    ['shrub_02', -18.8, 15.6, 0.95], ['shrub_02', 18.8, 15.6, 1.0],
+    ['fern_02', -14.8, 8.9, 1.15], ['fern_02', 14.8, 8.9, 1.15],
+    ['weed_plant_02', -18.4, 10.8, 1.3], ['weed_plant_02', 18.4, 10.8, 1.3],
+    ['weed_plant_02', -12.6, 28.0, 1.4], ['weed_plant_02', 12.6, 28.0, 1.4],
+    ['grass_medium_01', -15.8, 8.8, 1.5], ['grass_medium_02', 15.8, 8.8, 1.5],
+    ['grass_medium_01', -10.5, 8.7, 1.4], ['grass_medium_02', 10.5, 8.7, 1.4],
+    ['grass_medium_01', -5.8, 8.7, 1.3], ['grass_medium_02', 5.8, 8.7, 1.3],
+    ['grass_medium_01', -20.5, 28.1, 1.7], ['grass_medium_02', 20.5, 28.1, 1.7],
+    ['grass_medium_01', -34.0, 14.0, 1.6], ['grass_medium_02', 34.0, 14.0, 1.6],
+    ['weed_plant_02', -0.8, 8.7, 1.2], ['grass_medium_01', 0.8, 8.7, 1.2],
   ];
   for (const [slug, wx, wz, sc] of weedSpots) {
     b.addFoliage(slug, wx, 0, wz, sc, Math.random() * Math.PI * 2, false);

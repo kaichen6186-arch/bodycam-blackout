@@ -45,6 +45,10 @@ export class PlayerController {
   private landingDip = 0;
   private damageShake = 0;
   private recoilRoll = 0;
+  private camBobPhase = 0;
+  private camBobAmp = 0;
+  private smoothFeetY: number | null = null;
+  private fireSprintBlockTimer = 0;
   public flashbangBlind = 0;
   public suppression = 0;
   public damageFlash = 0;
@@ -122,6 +126,8 @@ export class PlayerController {
 
   respawn(spawnPos: THREE.Vector3, lookYaw: number, vm: ViewmodelController): void {
     this.feetPos.copy(spawnPos);
+    this.smoothFeetY = spawnPos.y;
+    this.fireSprintBlockTimer = 0;
     this.vel.set(0, 0, 0);
     this.yaw = lookYaw;
     this.pitch = 0;
@@ -280,7 +286,21 @@ export class PlayerController {
       this.isCrouching = false;
     }
 
-    const wantSprint = input.isHeld('sprint') && iz < -0.1 && !this.isCrouching && !this.isAds && this.stamina > 8;
+    const fireHeld = input.isHeld('fire');
+    const wState = this.getActiveWeaponState();
+    this.fireSprintBlockTimer = Math.max(0, this.fireSprintBlockTimer - dt);
+    if (fireHeld || wState.reloading) {
+      this.fireSprintBlockTimer = Math.max(this.fireSprintBlockTimer, 0.30);
+    }
+
+    const wantSprint =
+      input.isHeld('sprint') &&
+      iz < -0.1 &&
+      !this.isCrouching &&
+      !this.isAds &&
+      !fireHeld &&
+      this.fireSprintBlockTimer <= 0 &&
+      this.stamina > 8;
     this.isSprinting = wantSprint && hasMove;
     const maxStamina = this.hasPerk('marathon_cardio') ? 135 : 100;
     if (this.isSprinting) {
@@ -346,7 +366,12 @@ export class PlayerController {
       this.settings.bodycam.cameraMount === 'chest' ? -0.11 :
       this.settings.bodycam.cameraMount === 'helmet' ? 0.04 : 0;
 
-    const baseEye = new THREE.Vector3(this.feetPos.x, this.feetPos.y + this.currentHeight + mountOffset - this.landingDip, this.feetPos.z);
+    // Smooth tiny 1-3cm floor seam step-ups so camera never vibrates vertically
+    if (this.smoothFeetY === null) this.smoothFeetY = this.feetPos.y;
+    const yDiff = Math.abs(this.feetPos.y - this.smoothFeetY);
+    this.smoothFeetY = yDiff > 0.45 ? this.feetPos.y : damp(this.smoothFeetY, this.feetPos.y, 24, dt);
+
+    const baseEye = new THREE.Vector3(this.feetPos.x, this.smoothFeetY + this.currentHeight + mountOffset - this.landingDip, this.feetPos.z);
     const rightVec = new THREE.Vector3(cosY, 0, -sinY);
     let safeLean = 0;
     if (rawLean !== 0) {
@@ -355,19 +380,22 @@ export class PlayerController {
     }
     this.currentLean = damp(this.currentLean, safeLean, 12, dt);
 
-    // Bodycam headbob + damage shake
-    const bobTime = performance.now() * 0.001;
-    const bobMul = this.settings.bodycam.headbob * (this.isMoving && this.onGround ? (this.isSprinting ? 0.048 : 0.022) : 0.003);
+    // Continuous phase-integrated headbob (ZERO phase jump when toggling sprint/walk!)
+    const targetFreq = this.isMoving && this.onGround ? (this.isSprinting ? 10.0 : this.isCrouching ? 6.5 : 8.2) : 1.5;
+    const targetAmp = this.settings.bodycam.headbob * (this.isMoving && this.onGround ? (this.isSprinting ? 0.024 : 0.014) : 0.0025);
+    this.camBobPhase = (this.camBobPhase + dt * targetFreq) % (Math.PI * 200);
+    this.camBobAmp = damp(this.camBobAmp, targetAmp, 10, dt);
+
     const shakeX = (Math.random() - 0.5) * this.damageShake * 0.08;
     const shakeY = (Math.random() - 0.5) * this.damageShake * 0.08;
 
     camera.position.copy(baseEye).addScaledVector(rightVec, this.currentLean);
-    camera.position.y += Math.sin(bobTime * (this.isSprinting ? 14 : 9)) * bobMul;
+    camera.position.y += Math.sin(this.camBobPhase) * this.camBobAmp;
 
     const euler = new THREE.Euler(
       this.pitch + shakeY,
       this.yaw + shakeX,
-      -this.currentLean * 0.24 + this.recoilRoll + (this.isMoving ? Math.cos(bobTime * 4.5) * bobMul * 0.35 : 0),
+      -this.currentLean * 0.24 + this.recoilRoll + Math.cos(this.camBobPhase * 0.5) * this.camBobAmp * 0.25,
       'YXZ'
     );
     camera.quaternion.setFromEuler(euler);
@@ -397,7 +425,6 @@ export class PlayerController {
       vm.triggerInspect();
       sound.playToggleSwitch(true);
     }
-    const wState = this.getActiveWeaponState();
     if (input.wasPressed('fireMode') && def.fireModes.length > 1) {
       wState.fireModeIndex = (wState.fireModeIndex + 1) % def.fireModes.length;
       sound.playToggleSwitch(true);
@@ -462,7 +489,6 @@ export class PlayerController {
 
     // Weapon firing
     this.fireCooldown = Math.max(0, this.fireCooldown - dt);
-    const fireHeld = input.isHeld('fire');
     const mode = def.fireModes[wState.fireModeIndex] ?? 'auto';
     let wantShot = false;
     if (!wState.reloading && this.fireCooldown <= 0) {
@@ -479,6 +505,8 @@ export class PlayerController {
       if (wState.ammoInMag > 0) {
         wState.ammoInMag--;
         if (this.burstRemaining > 0) this.burstRemaining--;
+        this.fireSprintBlockTimer = 0.34;
+        this.isSprinting = false;
         this.fireCooldown = 60 / Math.max(30, stats.rpm);
         const ray = vm.getBarrelRay(camera);
         callbacks.onFireShot(def, stats, ray.origin, ray.dir);

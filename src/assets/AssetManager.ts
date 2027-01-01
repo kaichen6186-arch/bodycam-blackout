@@ -353,6 +353,33 @@ export class AssetManager {
     return clone;
   }
 
+  /**
+   * Extracts ONLY matching named sub-meshes from a multi-part PolyHaven modular kitbash GLTF/GLB
+   * so we never accidentally drop an entire Blender catalog sheet into a map!
+   */
+  clonePropParts(slug: string, namePatterns: RegExp[]): THREE.Group | null {
+    const src = this.props.get(slug);
+    if (!src) return null;
+    const group = new THREE.Group();
+    src.updateMatrixWorld(true);
+    let found = 0;
+    src.traverse((obj) => {
+      const nm = obj.name || '';
+      if (!namePatterns.some((re) => re.test(nm))) return;
+      if (!(obj as THREE.Mesh).isMesh) return;
+      const part = obj.clone(true);
+      // Reset local offset relative to catalog sheet so each piece centers cleanly at origin!
+      part.position.set(0, 0, 0);
+      part.rotation.copy(obj.rotation);
+      part.scale.copy(obj.scale);
+      part.castShadow = true;
+      part.receiveShadow = true;
+      group.add(part);
+      found++;
+    });
+    return found > 0 ? group : null;
+  }
+
   cloneFpWeapon(id: string): LoadedCharacterAsset | null {
     const src = this.fpWeapons.get(id);
     if (!src) return null;

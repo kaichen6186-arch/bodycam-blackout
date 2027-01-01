@@ -137,6 +137,10 @@ export interface GameplaySettings {
   damageVignette: boolean;
   defaultDifficulty: 'recruit' | 'veteran' | 'tactical' | 'nightmare';
   goreLevel: GoreLevel;
+  iffIndicators: 'both' | 'allies' | 'off';
+  iffIndicatorSize: 'small' | 'medium' | 'large';
+  iffShowNames: boolean;
+  iffShowHealth: boolean;
 }
 
 export interface GameSettings {
@@ -206,8 +210,8 @@ export const DEFAULT_SETTINGS: GameSettings = {
     callsign: 'SPECTRE-1',
     unitId: 'X60A417B',
     cameraMount: 'chest',
-    freeAimDeadzone: 0.58,
-    headbob: 1.08,
+    freeAimDeadzone: 0.15,
+    headbob: 0.75,
     weaponSway: 1.12,
     lensDroplets: true,
     nvgPhosphor: 'white',
@@ -241,6 +245,10 @@ export const DEFAULT_SETTINGS: GameSettings = {
     damageVignette: true,
     defaultDifficulty: 'veteran',
     goreLevel: 'high',
+    iffIndicators: 'both',
+    iffIndicatorSize: 'medium',
+    iffShowNames: true,
+    iffShowHealth: true,
   },
 };
 

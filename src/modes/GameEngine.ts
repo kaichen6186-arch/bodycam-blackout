@@ -882,6 +882,91 @@ export class GameEngine {
     this.sound.playToggleSwitch(!this.rangeBlackout);
   }
 
+  getProjectedIndicators(): Array<{
+    id: string;
+    name: string;
+    team: 'alpha' | 'syndicate' | 'ffa' | 'zombie';
+    xPct: number;
+    yPct: number;
+    dist: number;
+    hpFrac: number;
+    occluded: boolean;
+  }> {
+    const mode = this.settings.gameplay.iffIndicators;
+    if (mode === 'off' || !this.player.alive) return [];
+    const out: Array<{
+      id: string;
+      name: string;
+      team: 'alpha' | 'syndicate' | 'ffa' | 'zombie';
+      xPct: number;
+      yPct: number;
+      dist: number;
+      hpFrac: number;
+      occluded: boolean;
+    }> = [];
+    const cam = this.worldCamera;
+    const camPos = cam.position;
+    const camFwd = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion);
+    const tmp = new THREE.Vector3();
+    const eyeTmp = new THREE.Vector3();
+    const toTmp = new THREE.Vector3();
+
+    const tryProject = (
+      id: string,
+      name: string,
+      team: 'alpha' | 'syndicate' | 'ffa' | 'zombie',
+      basePos: THREE.Vector3,
+      heightOffset: number,
+      maxDist: number,
+      hp: number,
+      maxHp: number,
+      requireLos: boolean
+    ) => {
+      const dist = camPos.distanceTo(basePos);
+      if (dist > maxDist || dist < 1.2) return;
+      tmp.set(basePos.x, basePos.y + heightOffset, basePos.z);
+      toTmp.subVectors(tmp, camPos);
+      if (toTmp.dot(camFwd) <= 0.1) return;
+      eyeTmp.set(basePos.x, basePos.y + Math.min(1.5, heightOffset * 0.72), basePos.z);
+      const occluded = !this.physics.hasLineOfSight(camPos, eyeTmp);
+      if (requireLos && occluded) return;
+      const ndc = tmp.project(cam);
+      if (ndc.z < -1 || ndc.z > 1) return;
+      const xPct = (ndc.x * 0.5 + 0.5) * 100;
+      const yPct = (-ndc.y * 0.5 + 0.5) * 100;
+      if (xPct < 2 || xPct > 98 || yPct < 4 || yPct > 96) return;
+      out.push({
+        id,
+        name,
+        team,
+        xPct,
+        yPct,
+        dist: Math.round(dist),
+        hpFrac: Math.max(0, Math.min(1, hp / Math.max(1, maxHp))),
+        occluded,
+      });
+    };
+
+    for (const b of this.botAI.bots) {
+      if (!b.alive) continue;
+      if (b.team === 'alpha') {
+        tryProject(b.id, b.name, 'alpha', b.pos, 2.02, 65, b.hp, b.maxHp, false);
+      } else if (mode === 'both') {
+        tryProject(b.id, b.name, b.team === 'ffa' ? 'ffa' : 'syndicate', b.pos, 2.02, 32, b.hp, b.maxHp, true);
+      }
+    }
+    if (mode === 'both' && this.currentConfig.mode === 'zombies') {
+      for (const z of this.zombieAI.zombies) {
+        if (!z.alive) continue;
+        if (z.archetype === 'boss' || z.archetype === 'brute' || z.archetype === 'spitter') {
+          const h = z.archetype === 'boss' ? 2.75 : z.archetype === 'brute' ? 2.25 : 2.0;
+          tryProject(z.id, z.archetype.toUpperCase(), 'zombie', z.pos, h, 36, z.hp, z.maxHp, true);
+        }
+      }
+    }
+    return out;
+  }
+
   getScoreboardRows(): ScoreboardRow[] {
     const rows: ScoreboardRow[] = [
       {
@@ -970,7 +1055,7 @@ export class GameEngine {
 
         this.ballistics.spawnTracer(origin.clone().addScaledVector(dir, 0.7), firstEnt.point);
         this.ballistics.spawnImpactFX(firstEnt.point, shotDir.clone().negate(), zone === 'armor' ? 'metal' : 'flesh', true);
-        this.applyBulletToEntity(entityId, rawDmg, zone, dist, def.shortName, stats.suppressed);
+        this.applyBulletToEntity(entityId, rawDmg, zone, dist, def.shortName, stats.suppressed, shotDir);
       } else if (worldHit) {
         this.ballistics.spawnTracer(origin.clone().addScaledVector(dir, 0.7), worldHit.point);
         this.ballistics.spawnImpactFX(worldHit.point, worldHit.normal, worldHit.material, true);
@@ -1011,21 +1096,22 @@ export class GameEngine {
     zone: HitZone,
     distance: number,
     weaponName: string,
-    suppressed: boolean
+    suppressed: boolean,
+    hitDir?: THREE.Vector3
   ): void {
     // Check bots
     const bot = this.botAI.bots.find((b) => b.id === entityId);
     if (bot && bot.alive) {
       if (this.currentConfig.mode === 'tdm' && bot.team === 'alpha') return; // no friendly fire
       if (this.currentConfig.mode === 'zombies' && bot.team === 'alpha') return;
-      const killed = this.botAI.damageBot(bot, damage, zone);
+      const killed = this.botAI.damageBot(bot, damage, zone, hitDir, zone === 'head', this.ballistics);
       this.sound.playHitmarker(zone === 'head', killed);
       this.profile.careerStats.damageDealt += Math.round(damage);
       bus.emit('hitConfirm', { zone, killed, damage: Math.round(damage), distance: Math.round(distance) });
 
       if (killed) {
         this.recordPlayerKill(bot.name, bot.team, weaponName, zone === 'head', distance, suppressed, false);
-        this.botAI.bots.find((b) => b.id === entityId)!.respawnTimer = 4.0;
+        this.botAI.bots.find((b) => b.id === entityId)!.respawnTimer = 4.5;
         if (this.currentConfig.mode === 'tdm') this.alphaScore++;
       }
       return;
@@ -1034,7 +1120,7 @@ export class GameEngine {
     // Check zombies
     const z = this.zombieAI.zombies.find((zz) => zz.id === entityId);
     if (z && z.alive) {
-      const res = this.zombieAI.damageZombie(z, damage, zone, this.ballistics, this.sound);
+      const res = this.zombieAI.damageZombie(z, damage, zone, this.ballistics, this.sound, hitDir, zone === 'head');
       this.sound.playHitmarker(zone === 'head', res.killed);
       this.profile.careerStats.damageDealt += Math.round(res.actualDmg);
       this.zombiePoints += this.player.hasPerk('scavenger') ? 12 : 10;
@@ -1122,7 +1208,7 @@ export class GameEngine {
       const d = b.pos.distanceTo(pos);
       if (d < radius) {
         const dmg = (1 - d / radius) * 180;
-        if (this.botAI.damageBot(b, dmg, 'torso')) {
+        if (this.botAI.damageBot(b, dmg, 'torso', undefined, false, this.ballistics)) {
           this.recordPlayerKill(b.name, b.team, type === 'barrel' ? 'EXPLOSION' : 'M67 FRAG', false, d, false, false);
           if (this.currentConfig.mode === 'tdm' && b.team !== 'alpha') this.alphaScore++;
         }
@@ -1162,7 +1248,7 @@ export class GameEngine {
       if (!b.alive || (this.currentConfig.mode === 'tdm' && b.team === 'alpha')) continue;
       const to = new THREE.Vector3().subVectors(b.pos.clone().add(new THREE.Vector3(0, 1.1, 0)), origin);
       if (to.length() <= reach && to.normalize().dot(dir) > 0.45) {
-        if (this.botAI.damageBot(b, 85, 'torso')) {
+        if (this.botAI.damageBot(b, 85, 'torso', dir, false, this.ballistics)) {
           this.sound.playHitmarker(false, true);
           this.recordPlayerKill(b.name, b.team, 'MELEE', false, 1.5, true, false);
           if (this.currentConfig.mode === 'tdm') this.alphaScore++;
@@ -1313,8 +1399,8 @@ export class GameEngine {
 
     this.pipeline.render(dt, this.player.flashbangBlind, this.player.damageFlash, nvgMode, {
       time: this.elapsedTime,
-      distortion: this.settings.bodycam.distortion,
-      chromaticAberration: this.settings.bodycam.chromaticAberration,
+      distortion: this.settings.bodycam.distortion * (1 - this.vm.scopeBlend * 0.92),
+      chromaticAberration: this.settings.bodycam.chromaticAberration * (1 - this.vm.scopeBlend * 0.65),
       grain: this.settings.bodycam.grain,
       sharpness: this.settings.bodycam.sharpness,
       vignette: 0.56,
@@ -1475,7 +1561,7 @@ export class GameEngine {
             }
           } else {
             const victim = this.botAI.bots.find((bb) => bb.id === target.id);
-            if (victim && this.botAI.damageBot(victim, damage * 1.65, 'torso')) {
+            if (victim && this.botAI.damageBot(victim, damage * 1.65, 'torso', undefined, false, this.ballistics)) {
               attacker.kills++;
               attacker.score += 100;
               if (this.currentConfig.mode === 'tdm') {
@@ -1551,7 +1637,7 @@ export class GameEngine {
           if (isPlayer) this.player.applyDamage(dmg, fromPos);
           else {
             const ally = this.botAI.bots.find((b) => b.id === targetId);
-            if (ally) this.botAI.damageBot(ally, dmg * 0.5, 'torso');
+            if (ally) this.botAI.damageBot(ally, dmg * 0.5, 'torso', undefined, false, this.ballistics);
           }
         }
       );

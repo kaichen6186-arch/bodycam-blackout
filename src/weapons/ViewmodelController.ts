@@ -8,7 +8,7 @@ import { PhysicsWorld } from '../world/PhysicsWorld';
 
 export class ViewmodelController {
   public readonly scene = new THREE.Scene();
-  public readonly camera = new THREE.PerspectiveCamera(54, window.innerWidth / window.innerHeight, 0.02, 20);
+  public readonly camera = new THREE.PerspectiveCamera(54, window.innerWidth / window.innerHeight, 0.01, 20);
   private mountGroup = new THREE.Group();
   private currentModel: BuiltWeaponModel | null = null;
   private textures: TextureLibrary;
@@ -48,6 +48,11 @@ export class ViewmodelController {
 
   // Transitions & states
   public adsAmount = 0; // 0 hip -> 1 full ADS
+  public scopeBlend = 0; // 0 unscoped -> 1 full optical scope overlay
+  public scopeType: 'none' | 'mildot' | 'pso1' = 'none';
+  public scopeSwayX = 0;
+  public scopeSwayY = 0;
+  public currentZoom = 1;
   private sprintBlend = 0;
   private wallPullback = 0;
   private bobPhase = 0;
@@ -241,8 +246,8 @@ export class ViewmodelController {
     this.swayRot.impulse(dPitch * 2.2 * settings.bodycam.weaponSway, dYaw * 2.2 * settings.bodycam.weaponSway, dYaw * 1.8 * settings.bodycam.weaponSway);
     this.swayPos.impulse(dYaw * 0.35 * settings.bodycam.weaponSway, -dPitch * 0.35 * settings.bodycam.weaponSway, 0);
 
-    // Free-Aim Deadzone! Barrel leads the camera within deadzone bounds
-    const maxDeadzone = settings.bodycam.freeAimDeadzone * (isAds ? 0.09 : 0.145);
+    // Subtle Free-Aim lead (keeps laser & barrel tightly aligned with camera center!)
+    const maxDeadzone = settings.bodycam.freeAimDeadzone * (isAds ? 0.025 : 0.045);
     if (maxDeadzone < 0.004) {
       this.freeAimX = 0;
       this.freeAimY = 0;
@@ -252,8 +257,8 @@ export class ViewmodelController {
     let turnYaw = 0;
     let turnPitch = 0;
 
-    // Softly blend part of mouse delta into camera turn so bodycam still feels ultra-responsive
-    const directShare = isAds ? 0.78 : 0.42;
+    // Camera turning is always primary & immediate so hip-fire aim never lags or drifts off-axis!
+    const directShare = isAds ? 0.96 : 0.90;
     turnYaw += dYaw * directShare;
     turnPitch += dPitch * directShare;
 
@@ -292,6 +297,7 @@ export class ViewmodelController {
       (Math.random() - 0.5) * 2.4
     );
     this.boltKick.impulse(1.85);
+    this.sprintBlend *= 0.15; // snap level immediately when firing
 
     this.muzzleTimer = 0.048 * Math.max(0.5, stats.muzzleFlashMult);
     if (def.pumpAction) this.pumpOffset = 0.45;
@@ -312,10 +318,11 @@ export class ViewmodelController {
 
   getBarrelRay(worldCamera: THREE.PerspectiveCamera): { origin: THREE.Vector3; dir: THREE.Vector3 } {
     const origin = worldCamera.position.clone();
-    // Apply slight free-aim deadzone deviation to the actual bullet trajectory!
+    // Keep bullets & PEQ-15 laser tightly locked to camera aim center (tiny subtle sway only while hip-firing!)
+    const swayScale = this.adsAmount > 0.35 ? 0 : 0.15;
     const localDir = new THREE.Vector3(
-      -Math.sin(this.freeAimX) * 0.82,
-      Math.sin(this.freeAimY) * 0.82,
+      -Math.sin(this.freeAimX) * swayScale,
+      Math.sin(this.freeAimY) * swayScale,
       -1
     ).normalize();
     const dir = localDir.applyQuaternion(worldCamera.quaternion).normalize();
@@ -341,13 +348,14 @@ export class ViewmodelController {
   ): void {
     if (!this.currentModel || !this.activeDef || !this.activeStats) return;
 
-    // ADS transition
+    // ADS transition (snappy curve driven directly by adsTime!)
     const adsTarget = state.isAds && !state.reloading && !state.isSprinting ? 1 : 0;
-    const adsSpeed = 1 / Math.max(0.08, this.activeStats.adsTime * 0.7);
-    this.adsAmount = damp(this.adsAmount, adsTarget, adsSpeed, dt);
+    const adsLambda = 3.2 / Math.max(0.08, this.activeStats.adsTime);
+    this.adsAmount = damp(this.adsAmount, adsTarget, adsLambda, dt);
 
-    // Sprint high-ready pose
-    this.sprintBlend = damp(this.sprintBlend, state.isSprinting && !state.reloading ? 1 : 0, 10, dt);
+    // Sprint high-ready pose (snaps back level rapidly when stopping sprint or firing)
+    const sprintRate = state.isSprinting && !state.reloading ? 10 : 24;
+    this.sprintBlend = damp(this.sprintBlend, state.isSprinting && !state.reloading ? 1 : 0, sprintRate, dt);
 
     // Swap dip recovery
     this.swapDip = damp(this.swapDip, 0, 10, dt);
@@ -355,15 +363,28 @@ export class ViewmodelController {
     // Smooth camera FOV zoom when ADSing!
     const baseFov = settings.graphics.fov;
     const zoom = this.activeStats.zoom;
+    this.currentZoom = zoom;
     const targetFov = baseFov / (1 + (zoom - 1) * this.adsAmount);
-    worldCamera.fov = damp(worldCamera.fov, targetFov, 14, dt);
+    worldCamera.fov = damp(worldCamera.fov, targetFov, Math.max(16, adsLambda * 1.15), dt);
     worldCamera.updateProjectionMatrix();
 
-    // Gently recentre free-aim when ADSing
-    if (state.isAds) {
-      this.freeAimX = damp(this.freeAimX, 0, 10, dt);
-      this.freeAimY = damp(this.freeAimY, 0, 10, dt);
-    }
+    // Always smoothly recenter free-aim inertia in both hip-fire and ADS so laser/aim never drift!
+    this.freeAimX = damp(this.freeAimX, 0, state.isAds ? 18 : 11, dt);
+    this.freeAimY = damp(this.freeAimY, 0, state.isAds ? 18 : 11, dt);
+
+    // Sniper optical scope overlay transition (hides 3D scope tube when eye reaches lens!)
+    this.scopeType = this.currentModel.scopeType;
+    const scopeTarget =
+      this.scopeType !== 'none' &&
+      this.adsAmount > 0.62 &&
+      this.boltActionTimer <= 0.15 &&
+      !state.reloading
+        ? 1
+        : 0;
+    this.scopeBlend = damp(this.scopeBlend, scopeTarget, 22, dt);
+    this.mountGroup.visible = this.scopeBlend < 0.55;
+    this.scopeSwayX = Math.sin(this.bobPhase * 0.7) * 0.004 + this.recoilRot.y.value * 0.08;
+    this.scopeSwayY = Math.cos(this.bobPhase * 1.1) * 0.003 - this.recoilRot.x.value * 0.08;
 
     // Wall proximity collision pullback
     const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(worldCamera.quaternion).normalize();
@@ -372,13 +393,13 @@ export class ViewmodelController {
     this.wallPullback = damp(this.wallPullback, targetPull, 16, dt);
 
     // Headbob / weapon walk sway
-    const bobScale = settings.bodycam.headbob * (1 - this.adsAmount * 0.82);
+    const bobScale = settings.bodycam.headbob * (1 - this.adsAmount * 0.85);
     if (state.isMoving && state.onGround) {
-      this.bobPhase += dt * (state.isSprinting ? 12.2 : 8.1);
+      this.bobPhase += dt * (state.isSprinting ? 9.6 : 7.8);
     } else {
       this.bobPhase += dt * 1.4; // subtle breathing idle
     }
-    const moveAmp = state.isMoving && state.onGround ? (state.isSprinting ? 0.018 : 0.0085) : 0.0018;
+    const moveAmp = state.isMoving && state.onGround ? (state.isSprinting ? 0.010 : 0.007) : 0.0016;
     const bobX = Math.cos(this.bobPhase) * moveAmp * bobScale;
     const bobY = Math.sin(this.bobPhase * 2) * moveAmp * 0.72 * bobScale;
 
@@ -446,28 +467,22 @@ export class ViewmodelController {
       this.currentModel.boltGroup.rotation.z = 0;
     }
 
-    // Blend hipfire -> optic-aligned ADS position (tuned for high-poly gloved-hands FP rigs!)
+    // Blend hipfire -> optic-aligned ADS position using per-weapon calibrated adsZ & reticleOffsetY!
     const hip = this.activeDef.hipPosition;
-    const isFp = this.currentModel.isHighPolyFp;
-    const isPistol = this.activeDef.archetype.startsWith('pistol');
     const adsX = 0;
     const adsY = -this.currentModel.reticleOffsetY;
-    const adsZ = isFp ? (isPistol ? -0.24 : -0.22) : -0.34;
-    const hipZOff = isFp ? (isPistol ? -0.02 : -0.04) : (isPistol ? -0.02 : -0.07);
-    const hipXOff = isFp ? -0.015 : 0;
-    const hipYOff = isFp ? 0.025 : 0;
+    const adsZ = this.currentModel.adsZ;
 
-    const px = (hip[0] + hipXOff) + (adsX - (hip[0] + hipXOff)) * this.adsAmount + bobX + this.swayPos.x.value * 0.014 + this.recoilPos.x.value + relX + insX - this.sprintBlend * 0.055;
-    const py = (hip[1] + hipYOff) + (adsY - (hip[1] + hipYOff)) * this.adsAmount + bobY + this.swayPos.y.value * 0.014 + this.recoilPos.y.value + relY + insY - this.sprintBlend * 0.038 - this.swapDip * 0.24 - this.wallPullback * 0.06;
-    const pz = (hip[2] + hipZOff) + (adsZ - (hip[2] + hipZOff)) * this.adsAmount + this.recoilPos.z.value + relZ + melZ + this.wallPullback * 0.24;
+    const px = hip[0] + (adsX - hip[0]) * this.adsAmount + bobX + this.swayPos.x.value * 0.014 + this.recoilPos.x.value + relX + insX - this.sprintBlend * 0.048;
+    const py = hip[1] + (adsY - hip[1]) * this.adsAmount + bobY + this.swayPos.y.value * 0.014 + this.recoilPos.y.value + relY + insY - this.sprintBlend * 0.032 - this.swapDip * 0.24 - this.wallPullback * 0.06;
+    const pz = hip[2] + (adsZ - hip[2]) * this.adsAmount + this.recoilPos.z.value + relZ + melZ + this.wallPullback * 0.24;
 
     this.mountGroup.position.set(px, py, pz);
 
-    const hipCantZ = (1 - this.adsAmount) * 0.035;
-    const hipCantY = (1 - this.adsAmount) * 0.03;
-    const rotX = this.freeAimY * (1 - this.adsAmount * 0.85) + this.recoilRot.x.value + this.swayRot.x.value * 0.02 + relPitch + this.sprintBlend * 0.36 + this.wallPullback * 0.42;
-    const rotY = hipCantY + this.freeAimX * (1 - this.adsAmount * 0.85) + this.recoilRot.y.value + this.swayRot.y.value * 0.02 + insYaw + melYaw + this.sprintBlend * 0.35;
-    const rotZ = hipCantZ + this.recoilRot.z.value + this.swayRot.z.value * 0.03 + relRoll + insRoll + melRoll - state.leanAmount * 0.1 - this.sprintBlend * 0.22;
+    const hipCantZ = (1 - this.adsAmount) * 0.025;
+    const rotX = this.freeAimY * (1 - this.adsAmount * 0.9) + this.recoilRot.x.value + this.swayRot.x.value * 0.02 + relPitch + this.sprintBlend * 0.32 + this.wallPullback * 0.42;
+    const rotY = this.freeAimX * (1 - this.adsAmount * 0.9) + this.recoilRot.y.value + this.swayRot.y.value * 0.02 + insYaw + melYaw + this.sprintBlend * 0.30;
+    const rotZ = hipCantZ + this.recoilRot.z.value + this.swayRot.z.value * 0.03 + relRoll + insRoll + melRoll - state.leanAmount * 0.1 - this.sprintBlend * 0.18;
 
     this.mountGroup.rotation.set(rotX, rotY, rotZ);
 

@@ -166,6 +166,14 @@ export class SettingsUI {
       `;
     } else {
       bodyHtml = `
+        ${selectRow('gp-iff', 'Team & Enemy Indicators', 'Overhead markers for teammates and spotted hostiles.', [
+          ['both', 'BOTH ALLIES & ENEMIES'], ['allies', 'TEAMMATES ONLY'], ['off', 'OFF (HARDCORE)']
+        ], s.gameplay.iffIndicators)}
+        ${selectRow('gp-iff-size', 'Indicator Size', 'Scale of overhead chevron/diamond markers.', [
+          ['small', 'SMALL'], ['medium', 'MEDIUM (RECOMMENDED)'], ['large', 'LARGE']
+        ], s.gameplay.iffIndicatorSize)}
+        ${toggleRow('gp-iff-names', 'Show Operator Callsigns', 'Display name and distance beside unit markers.', s.gameplay.iffShowNames)}
+        ${toggleRow('gp-iff-hp', 'Show Unit Health Bars', 'Display slim health bar beneath unit markers.', s.gameplay.iffShowHealth)}
         ${selectRow('gp-hud', 'HUD Immersion Mode', 'Hardcore dims ammo counter until reload or [I] inspect.', [
           ['hardcore', 'HARDCORE BODYCAM'], ['tactical', 'TACTICAL (RECOMMENDED)'], ['assist', 'FULL ASSIST']
         ], s.gameplay.hudMode)}
@@ -364,6 +372,10 @@ export class SettingsUI {
     bindToggle('au-tin', (st) => st.audio.tinnitus, (st, v) => { st.audio.tinnitus = v; });
 
     // Gameplay & Data bindings
+    bindSelect('gp-iff', (st, v) => { st.gameplay.iffIndicators = v as any; });
+    bindSelect('gp-iff-size', (st, v) => { st.gameplay.iffIndicatorSize = v as any; });
+    bindToggle('gp-iff-names', (st) => st.gameplay.iffShowNames, (st, v) => { st.gameplay.iffShowNames = v; });
+    bindToggle('gp-iff-hp', (st) => st.gameplay.iffShowHealth, (st, v) => { st.gameplay.iffShowHealth = v; });
     bindSelect('gp-hud', (st, v) => { st.gameplay.hudMode = v as any; });
     bindSelect('gp-ch', (st, v) => { st.gameplay.crosshair = v as any; });
     bindSelect('gp-hm', (st, v) => { st.gameplay.hitmarkerStyle = v as any; });

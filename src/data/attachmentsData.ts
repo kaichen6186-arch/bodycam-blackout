@@ -51,7 +51,7 @@ export const ATTACHMENTS: AttachmentDefinition[] = [
     price: 950,
     unlockRank: 5,
     zoom: 2.6,
-    adsTimeMult: 1.12,
+    adsTimeMult: 1.06,
     adsSpreadMult: 0.72,
     statPreview: { accuracy: 18, range: 20, mobility: -6 },
   },
@@ -63,7 +63,7 @@ export const ATTACHMENTS: AttachmentDefinition[] = [
     price: 1300,
     unlockRank: 8,
     zoom: 5.0,
-    adsTimeMult: 1.28,
+    adsTimeMult: 1.12,
     adsSpreadMult: 0.55,
     statPreview: { accuracy: 25, range: 35, mobility: -12 },
   },
@@ -452,7 +452,11 @@ export function computeWeaponStats(
   const reloadTime = def.reloadTime * reloadTimeMult;
   const emptyReloadTime = def.emptyReloadTime * reloadTimeMult;
   const adsTime = def.adsTime * adsTimeMult;
-  const zoom = optic.zoom ?? 1.2;
+  const integratedZoom =
+    def.id === 'awm338' ? 6.8 :
+    def.id === 'm24' ? 5.5 :
+    def.id === 'vss' ? 3.8 : 1.0;
+  const zoom = Math.max(integratedZoom, optic.zoom ?? 1.2);
 
   const clampBar = (v: number) => Math.max(8, Math.min(100, Math.round(v)));
 
