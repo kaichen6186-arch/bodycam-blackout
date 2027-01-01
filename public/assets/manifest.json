@@ -1,0 +1,273 @@
+{
+  "hdris": {
+    "millworks.hdr": "assets/hdri/millworks.hdr",
+    "pripyat.hdr": "assets/hdri/pripyat.hdr",
+    "quarantine.hdr": "assets/hdri/quarantine.hdr",
+    "workbench.hdr": "assets/hdri/workbench.hdr",
+    "overcast.hdr": "assets/hdri/overcast.hdr",
+    "burnt_warehouse.hdr": "assets/hdri/burnt_warehouse.hdr"
+  },
+  "textures": {
+    "asphalt": {
+      "diff": "assets/textures/asphalt/diff.jpg",
+      "nor": "assets/textures/asphalt/nor.jpg",
+      "rough": "assets/textures/asphalt/rough.jpg",
+      "ao": "assets/textures/asphalt/ao.jpg"
+    },
+    "corrugated": {
+      "diff": "assets/textures/corrugated/diff.jpg",
+      "nor": "assets/textures/corrugated/nor.jpg",
+      "rough": "assets/textures/corrugated/rough.jpg",
+      "ao": "assets/textures/corrugated/ao.jpg"
+    },
+    "rust_metal": {
+      "diff": "assets/textures/rust_metal/diff.jpg",
+      "nor": "assets/textures/rust_metal/nor.jpg",
+      "rough": "assets/textures/rust_metal/rough.jpg",
+      "ao": "assets/textures/rust_metal/ao.jpg"
+    },
+    "concrete_wall": {
+      "diff": "assets/textures/concrete_wall/diff.jpg",
+      "nor": "assets/textures/concrete_wall/nor.jpg",
+      "rough": "assets/textures/concrete_wall/rough.jpg",
+      "ao": "assets/textures/concrete_wall/ao.jpg"
+    },
+    "wood": {
+      "diff": "assets/textures/wood/diff.jpg",
+      "nor": "assets/textures/wood/nor.jpg",
+      "rough": "assets/textures/wood/rough.jpg",
+      "ao": "assets/textures/wood/ao.jpg"
+    },
+    "concrete_floor": {
+      "diff": "assets/textures/concrete_floor/diff.jpg",
+      "nor": "assets/textures/concrete_floor/nor.jpg",
+      "rough": "assets/textures/concrete_floor/rough.jpg",
+      "ao": "assets/textures/concrete_floor/ao.jpg"
+    },
+    "brick": {
+      "diff": "assets/textures/brick/diff.jpg",
+      "nor": "assets/textures/brick/nor.jpg",
+      "rough": "assets/textures/brick/rough.jpg",
+      "ao": "assets/textures/brick/ao.jpg"
+    },
+    "debris": {
+      "diff": "assets/textures/debris/diff.jpg",
+      "nor": "assets/textures/debris/nor.jpg",
+      "rough": "assets/textures/debris/rough.jpg",
+      "ao": "assets/textures/debris/ao.jpg"
+    },
+    "gunmetal": {
+      "diff": "assets/textures/gunmetal/diff.jpg",
+      "nor": "assets/textures/gunmetal/nor.jpg",
+      "rough": "assets/textures/gunmetal/rough.jpg",
+      "ao": "assets/textures/gunmetal/ao.jpg"
+    },
+    "concrete_interior": {
+      "diff": "assets/textures/concrete_interior/diff.jpg",
+      "nor": "assets/textures/concrete_interior/nor.jpg",
+      "rough": "assets/textures/concrete_interior/rough.jpg",
+      "ao": "assets/textures/concrete_interior/ao.jpg"
+    },
+    "metal_grate": {
+      "diff": "assets/textures/metal_grate/diff.jpg",
+      "nor": "assets/textures/metal_grate/nor.jpg",
+      "rough": "assets/textures/metal_grate/rough.jpg",
+      "ao": "assets/textures/metal_grate/ao.jpg"
+    }
+  },
+  "props": {
+    "barrel_03": "assets/models/props/barrel_03/barrel_03_1k.gltf",
+    "Barrel_01": "assets/models/props/Barrel_01/Barrel_01_1k.gltf",
+    "concrete_road_barrier_02": "assets/models/props/concrete_road_barrier_02/concrete_road_barrier_02_1k.gltf",
+    "concrete_road_barrier": "assets/models/props/concrete_road_barrier/concrete_road_barrier_1k.gltf",
+    "covered_car": "assets/models/props/covered_car/covered_car_1k.gltf",
+    "wooden_military_crate": "assets/models/props/wooden_military_crate/wooden_military_crate_1k.gltf",
+    "old_military_crate": "assets/models/props/old_military_crate/old_military_crate_1k.gltf",
+    "ammo_box": "assets/models/props/ammo_box/ammo_box_1k.gltf",
+    "mounted_fluorescent_lights": "assets/models/props/mounted_fluorescent_lights/mounted_fluorescent_lights_1k.gltf",
+    "modular_chainlink_fence": "assets/models/props/modular_chainlink_fence/modular_chainlink_fence_1k.gltf",
+    "street_lamp_01": "assets/models/props/street_lamp_01/street_lamp_01_1k.gltf",
+    "caged_hanging_light": "assets/models/props/caged_hanging_light/caged_hanging_light_1k.gltf",
+    "industrial_wall_lamp": "assets/models/props/industrial_wall_lamp/industrial_wall_lamp_1k.gltf",
+    "flood_lights": "assets/models/props/flood_lights/flood_lights_1k.gltf",
+    "modular_industrial_pipes_01": "assets/models/props/modular_industrial_pipes_01/modular_industrial_pipes_01_1k.gltf",
+    "portable_generator": "assets/models/props/portable_generator/portable_generator_1k.gltf",
+    "cement_bag": "assets/models/props/cement_bag/cement_bag_1k.gltf",
+    "trashbag": "assets/models/props/trashbag/trashbag_1k.gltf",
+    "power_box_01": "assets/models/props/power_box_01/power_box_01_1k.gltf",
+    "medical_box": "assets/models/props/medical_box/medical_box_1k.gltf",
+    "metal_jerrycan_green": "assets/models/props/metal_jerrycan_green/metal_jerrycan_green_1k.gltf",
+    "worn_metal_rack": "assets/models/props/worn_metal_rack/worn_metal_rack_1k.gltf",
+    "burnt_car": "assets/models/props/burnt_car.glb",
+    "bay_shutter": "assets/models/props/bay_shutter.glb",
+    "rollershutter_door": "assets/models/props/rollershutter_door.glb",
+    "barrel_stove": "assets/models/props/barrel_stove.glb",
+    "uh60": "assets/models/props/uh60.glb",
+    "exterior_aircon_unit": "assets/models/props/exterior_aircon_unit.glb",
+    "rusted_wheel_rim_01": "assets/models/props/rusted_wheel_rim_01.glb",
+    "WetFloorSign_01": "assets/models/props/WetFloorSign_01.glb",
+    "old_tyre": "assets/models/props/old_tyre.glb",
+    "propane_tank": "assets/models/props/propane_tank.glb",
+    "security_light": "assets/models/props/security_light.glb",
+    "cardboard_box_01": "assets/models/props/cardboard_box_01.glb",
+    "water_manhole_cover": "assets/models/props/water_manhole_cover.glb",
+    "utility_box_02": "assets/models/props/utility_box_02.glb",
+    "metal_trash_can": "assets/models/props/metal_trash_can.glb",
+    "street_lamp_02": "assets/models/props/street_lamp_02.glb",
+    "wooden_crate_02": "assets/models/props/wooden_crate_02.glb",
+    "utility_box_01": "assets/models/props/utility_box_01.glb",
+    "hanging_industrial_lamp": "assets/models/props/hanging_industrial_lamp.glb",
+    "Barrel_02": "assets/models/props/Barrel_02.glb",
+    "shrub_02": "assets/models/props/shrub_02/shrub_02_1k.gltf",
+    "boulder_01": "assets/models/props/boulder_01/boulder_01_1k.gltf",
+    "old_gas_mask": "assets/models/props/old_gas_mask/old_gas_mask_1k.gltf"
+  },
+  "weapons": {
+    "bolt_action_rifle_7_62": "assets/models/weapons/bolt_action_rifle_7_62/bolt_action_rifle_7_62_1k.gltf",
+    "vector45": "assets/models/weapons/vector45.glb",
+    "m1911": "assets/models/weapons/m1911.glb",
+    "mp7a2": "assets/models/weapons/mp7a2.glb",
+    "g19": "assets/models/weapons/g19.glb",
+    "deagle50": "assets/models/weapons/deagle50.glb",
+    "ak105": "assets/models/weapons/ak105.glb",
+    "mk18": "assets/models/weapons/mk18.glb",
+    "hk416": "assets/models/weapons/hk416.glb",
+    "mp5a5": "assets/models/weapons/mp5a5.glb",
+    "m249": "assets/models/weapons/m249.glb",
+    "scarh": "assets/models/weapons/scarh.glb",
+    "benellim4": "assets/models/weapons/benellim4.glb",
+    "m870": "assets/models/weapons/m870.glb",
+    "awm338": "assets/models/weapons/awm338.glb"
+  },
+  "characters": {
+    "soldier": "assets/models/characters/soldier.glb",
+    "zombie_hazmat": "assets/models/characters/zombie_hazmat.glb",
+    "soldier_mil": "assets/models/characters/soldier_mil.glb",
+    "soldier_tac": "assets/models/characters/soldier_tac.glb"
+  },
+  "sfx": {
+    "rifle_ak47": "assets/sfx/rifle_ak47.wav",
+    "pistol_9mm": "assets/sfx/pistol_9mm.wav",
+    "rifle_ar15": "assets/sfx/rifle_ar15.wav",
+    "pistol_1911": "assets/sfx/pistol_1911.wav",
+    "shotgun_m12": "assets/sfx/shotgun_m12.wav",
+    "smg_m45": "assets/sfx/smg_m45.wav",
+    "sniper_arisaka": "assets/sfx/sniper_arisaka.wav"
+  },
+  "failed": [],
+  "fpWeapons": {
+    "m4a1": "assets/models/fp/m4a1.glb",
+    "ak47": "assets/models/fp/ak47.glb",
+    "awm": "assets/models/fp/awm.glb",
+    "scarl": "assets/models/fp/scarl.glb",
+    "shotgun": "assets/models/fp/shotgun.glb",
+    "mp5a5": "assets/models/fp/mp5a5.glb",
+    "p226": "assets/models/fp/p226.glb",
+    "m1911": "assets/models/fp/m1911.glb",
+    "m24": "assets/models/fp/m24.glb",
+    "vss": "assets/models/fp/vss.glb"
+  },
+  "hqWeapons": {
+    "m4a1": "assets/models/weapons_hq/m4a1.glb",
+    "scarl": "assets/models/weapons_hq/scarl.glb",
+    "mp5a5": "assets/models/weapons_hq/mp5a5.glb",
+    "p226": "assets/models/weapons_hq/p226.glb",
+    "ak47": "assets/models/weapons_hq/ak47.glb",
+    "awm": "assets/models/weapons_hq/awm.glb",
+    "m1911": "assets/models/weapons_hq/m1911.glb",
+    "shotgun": "assets/models/weapons_hq/shotgun.glb"
+  },
+  "optics": "assets/models/weapons/optics.glb",
+  "decalAtlas": {
+    "nor": "assets/textures_hq/DecalAtlas/NormalGL.webp",
+    "diff": "assets/textures_hq/DecalAtlas/ColorA.webp",
+    "rough": "assets/textures_hq/DecalAtlas/Roughness.webp"
+  },
+  "vfxFlipbooks": {
+    "explosion": "assets/vfx/explosion01_5x5.webp",
+    "flame": "assets/vfx/flame03_16x4.webp",
+    "smoke": "assets/vfx/wispysmoke02_8x8.webp"
+  },
+  "texturesHq": {
+    "Concrete047A": {
+      "diff": "assets/textures_hq/Concrete047A/Color.webp",
+      "nor": "assets/textures_hq/Concrete047A/NormalGL.webp",
+      "rough": "assets/textures_hq/Concrete047A/Roughness.webp"
+    },
+    "Concrete034": {
+      "diff": "assets/textures_hq/Concrete034/Color.webp",
+      "nor": "assets/textures_hq/Concrete034/NormalGL.webp",
+      "rough": "assets/textures_hq/Concrete034/Roughness.webp"
+    },
+    "Concrete048": {
+      "diff": "assets/textures_hq/Concrete048/Color.webp",
+      "nor": "assets/textures_hq/Concrete048/NormalGL.webp",
+      "rough": "assets/textures_hq/Concrete048/Roughness.webp"
+    },
+    "Facade020A": {
+      "diff": "assets/textures_hq/Facade020A/Color.webp",
+      "nor": "assets/textures_hq/Facade020A/NormalGL.webp",
+      "rough": "assets/textures_hq/Facade020A/Roughness.webp"
+    },
+    "Asphalt031": {
+      "diff": "assets/textures_hq/Asphalt031/Color.webp",
+      "nor": "assets/textures_hq/Asphalt031/NormalGL.webp",
+      "rough": "assets/textures_hq/Asphalt031/Roughness.webp"
+    },
+    "Leaking003": {
+      "diff": "assets/textures_hq/Leaking003/ColorA.webp",
+      "nor": "assets/textures_hq/Leaking003/NormalGL.webp",
+      "rough": "assets/textures_hq/Leaking003/Roughness.webp"
+    },
+    "MetalWalkway013": {
+      "diff": "assets/textures_hq/MetalWalkway013/ColorA.webp",
+      "nor": "assets/textures_hq/MetalWalkway013/NormalGL.webp",
+      "rough": "assets/textures_hq/MetalWalkway013/Roughness.webp"
+    },
+    "Facade018A": {
+      "diff": "assets/textures_hq/Facade018A/Color.webp",
+      "nor": "assets/textures_hq/Facade018A/NormalGL.webp",
+      "rough": "assets/textures_hq/Facade018A/Roughness.webp"
+    },
+    "Plaster003": {
+      "diff": "assets/textures_hq/Plaster003/Color.webp",
+      "nor": "assets/textures_hq/Plaster003/NormalGL.webp",
+      "rough": "assets/textures_hq/Plaster003/Roughness.webp"
+    },
+    "rusty_painted_metal": {
+      "diff": "assets/textures_hq/rusty_painted_metal/Color.webp",
+      "nor": "assets/textures_hq/rusty_painted_metal/NormalGL.webp",
+      "rough": "assets/textures_hq/rusty_painted_metal/Roughness.webp"
+    },
+    "Bricks097": {
+      "diff": "assets/textures_hq/Bricks097/Color.webp",
+      "nor": "assets/textures_hq/Bricks097/NormalGL.webp",
+      "rough": "assets/textures_hq/Bricks097/Roughness.webp"
+    },
+    "OfficeCeiling006": {
+      "diff": "assets/textures_hq/OfficeCeiling006/Color.webp",
+      "nor": "assets/textures_hq/OfficeCeiling006/NormalGL.webp",
+      "rough": "assets/textures_hq/OfficeCeiling006/Roughness.webp"
+    },
+    "Ground110": {
+      "diff": "assets/textures_hq/Ground110/Color.webp",
+      "nor": "assets/textures_hq/Ground110/NormalGL.webp",
+      "rough": "assets/textures_hq/Ground110/Roughness.webp"
+    },
+    "corrugated_iron": {
+      "diff": "assets/textures_hq/corrugated_iron/Color.webp",
+      "nor": "assets/textures_hq/corrugated_iron/NormalGL.webp",
+      "rough": "assets/textures_hq/corrugated_iron/Roughness.webp"
+    }
+  },
+  "armsTextures": {
+    "arms_basecolor": "assets/models/fp/arms_basecolor.webp",
+    "arms_normal": "assets/models/fp/arms_normal.webp"
+  },
+  "foliage": {
+    "orchard_bark": "assets/textures_hq/Orchard/bark.webp",
+    "orchard_branches": "assets/textures_hq/Orchard/branches.webp",
+    "orchard_normal": "assets/textures_hq/Orchard/normal.webp",
+    "orchard_roughness": "assets/textures_hq/Orchard/roughness.webp"
+  }
+}
