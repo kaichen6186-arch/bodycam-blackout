@@ -1,4 +1,4 @@
-name: Deploy BODYCAM: BLACKOUT to GitHub Pages
+name: "Deploy BODYCAM: BLACKOUT to GitHub Pages"
 
 on:
   push:
