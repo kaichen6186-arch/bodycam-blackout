@@ -35,9 +35,10 @@ export function buildMillworksMap(
     { minX: -18, maxX: 18, minY: 0, maxY: 8.5, minZ: -22, maxZ: 8 },
   ]);
 
-  // Cracked overcast 2K asphalt yard + grimy interior concrete slab
+  // Cracked overcast 2K asphalt yard + grimy interior concrete slab + sealed rear yard behind factory!
   b.addFloor(0, 0, -7, 36, 30, wallDark, 'concrete', 5.0, 0.5, false, 0x9c9e9a);
   b.addFloor(0, 0.02, 18.5, 70, 22, asphaltTex, 'asphalt', 4.6, 0.4, false, 0x9aa0a6);
+  b.addFloor(0, 0.01, -25.5, 38, 8, groundTex, 'concrete', 5.2, 0.5, false, 0x8d8e8a);
   b.addFloor(-26.5, 0.01, -6, 17, 46, groundTex, 'concrete', 5.2, 0.4, false, 0x8d8e8a);
   b.addFloor(26.5, 0.01, -6, 17, 46, groundTex, 'concrete', 5.2, 0.4, false, 0x8d8e8a);
 

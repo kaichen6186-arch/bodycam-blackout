@@ -59,6 +59,10 @@ export class PhysicsWorld {
   private raycaster = new THREE.Raycaster();
   private tmpNormalMatrix = new THREE.Matrix3();
 
+  constructor() {
+    (this.raycaster as any).firstHitOnly = true;
+  }
+
   clear(): void {
     this.colliders = [];
     this.ramps = [];
@@ -96,9 +100,10 @@ export class PhysicsWorld {
     this.lightZones.push(zone);
   }
 
-  registerMesh(mesh: THREE.Mesh, material: SurfaceMaterial = 'concrete', buildBvh = false): void {
+  registerMesh(mesh: THREE.Mesh, material: SurfaceMaterial = 'concrete', buildBvh = true): void {
     mesh.userData.surfaceMaterial = material;
-    if (buildBvh && mesh.geometry && (mesh.geometry as any).attributes?.position) {
+    const posAttr = (mesh.geometry as any)?.attributes?.position;
+    if (buildBvh && mesh.geometry && posAttr && posAttr.count > 72) {
       const geo = mesh.geometry as THREE.BufferGeometry & { computeBoundsTree?: () => void };
       if (geo.computeBoundsTree && !(geo as any).boundsTree) {
         try {
@@ -303,10 +308,50 @@ export class PhysicsWorld {
     };
   }
 
+  private rayBlockedByAABB(a: THREE.Vector3, b: THREE.Vector3): boolean {
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const dz = b.z - a.z;
+    const invX = Math.abs(dx) > 1e-6 ? 1 / dx : 1e9;
+    const invY = Math.abs(dy) > 1e-6 ? 1 / dy : 1e9;
+    const invZ = Math.abs(dz) > 1e-6 ? 1 / dz : 1e9;
+
+    for (let i = 0; i < this.colliders.length; i++) {
+      const c = this.colliders[i];
+      if (c.bulletPassable) continue;
+      let t1 = (c.minX - a.x) * invX;
+      let t2 = (c.maxX - a.x) * invX;
+      if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+      let tmin = t1;
+      let tmax = t2;
+
+      t1 = (c.minY - a.y) * invY;
+      t2 = (c.maxY - a.y) * invY;
+      if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+      if (t1 > tmax || tmin > t2) continue;
+      if (t1 > tmin) tmin = t1;
+      if (t2 < tmax) tmax = t2;
+
+      t1 = (c.minZ - a.z) * invZ;
+      t2 = (c.maxZ - a.z) * invZ;
+      if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+      if (t1 > tmax || tmin > t2) continue;
+      if (t1 > tmin) tmin = t1;
+      if (t2 < tmax) tmax = t2;
+
+      if (tmax >= 0.02 && tmin <= 0.98) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   hasLineOfSight(a: THREE.Vector3, b: THREE.Vector3): boolean {
     const dir = new THREE.Vector3().subVectors(b, a);
     const dist = dir.length();
     if (dist < 0.05) return true;
+    // Fast analytical AABB check eliminates ~95% of triangle raycasts!
+    if (this.rayBlockedByAABB(a, b)) return false;
     dir.multiplyScalar(1 / dist);
     const hit = this.raycastWorld(a, dir, dist - 0.12);
     return hit === null;

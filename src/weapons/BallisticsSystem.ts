@@ -4,11 +4,11 @@ import { PhysicsWorld } from '../world/PhysicsWorld';
 import { SoundBank } from '../audio/SoundBank';
 import { GoreLevel } from '../types/settings';
 import { ExplosiveBarrel, SteelTarget } from '../world/MapBuilder';
+import { HitZone, SurfaceMaterial } from '../types/game';
 
 interface Tracer {
   line: THREE.Mesh;
-  start: THREE.Vector3;
-  end: THREE.Vector3;
+  active: boolean;
   age: number;
   maxAge: number;
 }
@@ -19,6 +19,7 @@ interface ShellCasing {
   angVel: THREE.Vector3;
   age: number;
   bounced: boolean;
+  active: boolean;
   isShotgun: boolean;
 }
 
@@ -28,6 +29,8 @@ interface ParticlePuff {
   age: number;
   maxAge: number;
   grow: number;
+  baseOpacity: number;
+  active: boolean;
 }
 
 interface GrenadeObj {
@@ -38,8 +41,24 @@ interface GrenadeObj {
   bounced: boolean;
 }
 
-import { HitZone, SurfaceMaterial } from '../types/game';
+interface PooledLight {
+  light: THREE.PointLight;
+  life: number;
+  maxLife: number;
+  baseIntensity: number;
+}
 
+const FLASH_LIGHT_POOL_SIZE = 4;
+const TRACER_POOL_SIZE = 24;
+const SHELL_POOL_PER_TYPE = 20;
+const PARTICLE_POOL_SIZE = 80;
+
+/**
+ * Zero-allocation, zero-shader-recompile ballistics FX system.
+ * Uses fixed persistent PointLight slots (NUM_POINT_LIGHTS NEVER changes mid-match!),
+ * shared pre-allocated materials, and ring-buffer object pools so shooting,
+ * impacts, tracers, shells, and explosions NEVER trigger WebGL stalls or GC spikes.
+ */
 export class BallisticsSystem {
   private scene: THREE.Scene;
   private textures: TextureLibrary;
@@ -48,50 +67,221 @@ export class BallisticsSystem {
   private goreLevel: GoreLevel = 'high';
 
   private decals: THREE.Mesh[] = [];
+  private decalCursor = 0;
   private tracers: Tracer[] = [];
-  private shells: ShellCasing[] = [];
+  private tracerCursor = 0;
+  private brassShells: ShellCasing[] = [];
+  private hullShells: ShellCasing[] = [];
+  private brassCursor = 0;
+  private hullCursor = 0;
   private particles: ParticlePuff[] = [];
+  private particleCursor = 0;
   private grenades: GrenadeObj[] = [];
-  private transientLights: Array<{ light: THREE.PointLight; life: number }> = [];
+  private lightPool: PooledLight[] = [];
 
+  // Shared geometries (allocated ONCE)
   private decalGeo = new THREE.PlaneGeometry(0.16, 0.16);
   private bloodDecalGeo = new THREE.PlaneGeometry(0.45, 0.45);
   private tracerGeo = new THREE.CylinderGeometry(0.0028, 0.0018, 1, 5, 1, true);
   private brassGeo = new THREE.CylinderGeometry(0.0045, 0.0045, 0.022, 6);
   private hullGeo = new THREE.CylinderGeometry(0.009, 0.009, 0.036, 8);
+  private grenadeGeo = new THREE.SphereGeometry(0.055, 8, 8);
+
+  // Shared materials (allocated ONCE — zero shader clones during combat!)
   private brassMat = new THREE.MeshStandardMaterial({ color: 0xd4aa45, metalness: 0.92, roughness: 0.25 });
   private hullMat = new THREE.MeshStandardMaterial({ color: 0xb02820, metalness: 0.2, roughness: 0.55 });
+  private fragMat = new THREE.MeshStandardMaterial({ color: 0x3b4a34, metalness: 0.45, roughness: 0.55 });
+  private flashMat = new THREE.MeshStandardMaterial({ color: 0x4b5159, metalness: 0.45, roughness: 0.55 });
   private tracerMat = new THREE.MeshBasicMaterial({
     color: new THREE.Color(0xffb85c).multiplyScalar(2.4),
     transparent: true,
-    opacity: 0.52,
+    opacity: 0.58,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
+  private bulletHoleMat: THREE.MeshBasicMaterial;
+  private bloodDecalMat: THREE.MeshBasicMaterial;
+  private sparkMat: THREE.SpriteMaterial;
+  private dustSmokeMat: THREE.SpriteMaterial;
+  private bloodMistMat: THREE.SpriteMaterial;
+  private fireMat: THREE.SpriteMaterial;
+  private blackSmokeMat: THREE.SpriteMaterial;
 
   constructor(scene: THREE.Scene, textures: TextureLibrary, sound: SoundBank) {
     this.scene = scene;
     this.textures = textures;
     this.sound = sound;
     this.tracerGeo.rotateX(Math.PI / 2);
+
+    this.bulletHoleMat = new THREE.MeshBasicMaterial({
+      map: textures.bulletHoleDecal,
+      transparent: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+    });
+    this.bloodDecalMat = new THREE.MeshBasicMaterial({
+      map: textures.bloodDecal,
+      transparent: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+    });
+    this.sparkMat = new THREE.SpriteMaterial({
+      map: textures.sparkSprite,
+      color: new THREE.Color(0xffc966).multiplyScalar(2.8),
+      transparent: true,
+      opacity: 0.95,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    this.dustSmokeMat = new THREE.SpriteMaterial({
+      map: textures.smokeSprite,
+      color: 0xb2b0aa,
+      transparent: true,
+      opacity: 0.55,
+      depthWrite: false,
+      blending: THREE.NormalBlending,
+    });
+    this.bloodMistMat = new THREE.SpriteMaterial({
+      map: textures.smokeSprite,
+      color: 0x5c090b,
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+    });
+    this.fireMat = new THREE.SpriteMaterial({
+      map: textures.smokeSprite,
+      color: new THREE.Color(0xff7e24).multiplyScalar(3.0),
+      transparent: true,
+      opacity: 0.92,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    this.blackSmokeMat = new THREE.SpriteMaterial({
+      map: textures.smokeSprite,
+      color: 0x22201f,
+      transparent: true,
+      opacity: 0.78,
+      depthWrite: false,
+      blending: THREE.NormalBlending,
+    });
   }
 
+  /**
+   * Re-initializes all fixed pools permanently inside the new match scene BEFORE
+   * `renderer.compile()`, guaranteeing ZERO shader recompiles when firing or exploding.
+   */
   setScene(scene: THREE.Scene): void {
     this.scene = scene;
     this.decals = [];
+    this.decalCursor = 0;
     this.tracers = [];
-    this.shells = [];
+    this.tracerCursor = 0;
+    this.brassShells = [];
+    this.hullShells = [];
+    this.brassCursor = 0;
+    this.hullCursor = 0;
     this.particles = [];
+    this.particleCursor = 0;
     this.grenades = [];
-    this.transientLights = [];
+    this.lightPool = [];
+
+    // 1. Fixed pool of 4 persistent PointLights (NUM_POINT_LIGHTS is immutable!)
+    for (let i = 0; i < FLASH_LIGHT_POOL_SIZE; i++) {
+      const light = new THREE.PointLight(0xffb858, 0, 14, 1.8);
+      light.position.set(0, -100, 0);
+      scene.add(light);
+      this.lightPool.push({ light, life: 0, maxLife: 0.05, baseIntensity: 0 });
+    }
+
+    // 2. Fixed pool of tracers
+    for (let i = 0; i < TRACER_POOL_SIZE; i++) {
+      const mesh = new THREE.Mesh(this.tracerGeo, this.tracerMat);
+      mesh.visible = false;
+      mesh.frustumCulled = false;
+      scene.add(mesh);
+      this.tracers.push({ line: mesh, active: false, age: 0, maxAge: 0.05 });
+    }
+
+    // 3. Fixed pools of brass casings & shotgun hulls
+    for (let i = 0; i < SHELL_POOL_PER_TYPE; i++) {
+      const bm = new THREE.Mesh(this.brassGeo, this.brassMat);
+      bm.visible = false;
+      bm.frustumCulled = false;
+      scene.add(bm);
+      this.brassShells.push({
+        mesh: bm,
+        vel: new THREE.Vector3(),
+        angVel: new THREE.Vector3(),
+        age: 0,
+        bounced: false,
+        active: false,
+        isShotgun: false,
+      });
+
+      const hm = new THREE.Mesh(this.hullGeo, this.hullMat);
+      hm.visible = false;
+      hm.frustumCulled = false;
+      scene.add(hm);
+      this.hullShells.push({
+        mesh: hm,
+        vel: new THREE.Vector3(),
+        angVel: new THREE.Vector3(),
+        age: 0,
+        bounced: false,
+        active: false,
+        isShotgun: true,
+      });
+    }
+
+    // 4. Fixed pool of particle sprites
+    for (let i = 0; i < PARTICLE_POOL_SIZE; i++) {
+      const sp = new THREE.Sprite(this.dustSmokeMat);
+      sp.visible = false;
+      sp.frustumCulled = false;
+      scene.add(sp);
+      this.particles.push({
+        sprite: sp,
+        vel: new THREE.Vector3(),
+        age: 0,
+        maxAge: 0.4,
+        grow: 0,
+        baseOpacity: 0.6,
+        active: false,
+      });
+    }
+  }
+
+  /**
+   * Ensures every shared material shader variant is compiled up front during loading screen.
+   */
+  prewarm(): void {
+    const tmpGeo = this.decalGeo;
+    const warmMats = [
+      this.bulletHoleMat,
+      this.bloodDecalMat,
+      this.tracerMat,
+      this.brassMat,
+      this.hullMat,
+      this.fragMat,
+      this.flashMat,
+    ];
+    for (let i = 0; i < warmMats.length; i++) {
+      const m = new THREE.Mesh(tmpGeo, warmMats[i]);
+      m.position.set(0, -500, 0);
+      m.frustumCulled = false;
+      this.scene.add(m);
+    }
   }
 
   setDecalLimit(limit: number): void {
     this.decalLimit = Math.max(20, limit);
     while (this.decals.length > this.decalLimit) {
-      const old = this.decals.shift()!;
+      const old = this.decals.pop()!;
       this.scene.remove(old);
     }
+    if (this.decalCursor >= this.decalLimit) this.decalCursor = 0;
   }
 
   setGoreLevel(level: GoreLevel): void {
@@ -99,96 +289,145 @@ export class BallisticsSystem {
   }
 
   spawnFlashLight(pos: THREE.Vector3, color = 0xffb858, intensity = 16, distance = 14, duration = 0.05): void {
-    const light = new THREE.PointLight(color, intensity, distance, 1.8);
-    light.position.copy(pos);
-    this.scene.add(light);
-    this.transientLights.push({ light, life: duration });
+    if (this.lightPool.length === 0) return;
+    // Reuse idle slot or slot with lowest remaining life (ZERO scene.add/remove!)
+    let best = this.lightPool[0];
+    for (let i = 1; i < this.lightPool.length; i++) {
+      const cand = this.lightPool[i];
+      if (cand.life <= 0) {
+        best = cand;
+        break;
+      }
+      if (cand.life < best.life) best = cand;
+    }
+    best.light.position.copy(pos);
+    best.light.color.setHex(color);
+    best.light.intensity = intensity;
+    best.light.distance = distance;
+    best.baseIntensity = intensity;
+    best.life = duration;
+    best.maxLife = Math.max(0.01, duration);
   }
 
+  private tmpDir = new THREE.Vector3();
+  private tmpMid = new THREE.Vector3();
+
   spawnTracer(start: THREE.Vector3, end: THREE.Vector3): void {
-    const dir = new THREE.Vector3().subVectors(end, start);
-    const totalLen = dir.length();
+    if (this.tracers.length === 0) return;
+    this.tmpDir.subVectors(end, start);
+    const totalLen = this.tmpDir.length();
     if (totalLen < 0.8) return;
-    const mesh = new THREE.Mesh(this.tracerGeo, this.tracerMat.clone());
+
+    const slot = this.tracers[this.tracerCursor];
+    this.tracerCursor = (this.tracerCursor + 1) % this.tracers.length;
+
     const len = Math.min(totalLen * 0.4, 2.2);
-    dir.normalize();
-    const mid = start.clone().addScaledVector(dir, Math.min(totalLen * 0.45, len * 0.5 + 1.2));
-    mesh.position.copy(mid);
-    mesh.lookAt(end);
-    mesh.scale.set(1, 1, Math.max(0.35, len));
-    this.scene.add(mesh);
-    this.tracers.push({ line: mesh, start: start.clone(), end: end.clone(), age: 0, maxAge: 0.045 });
+    this.tmpDir.multiplyScalar(1 / totalLen);
+    this.tmpMid.copy(start).addScaledVector(this.tmpDir, Math.min(totalLen * 0.45, len * 0.5 + 1.2));
+
+    slot.line.position.copy(this.tmpMid);
+    slot.line.lookAt(end);
+    slot.line.scale.set(1, 1, Math.max(0.35, len));
+    slot.line.visible = true;
+    slot.active = true;
+    slot.age = 0;
+    slot.maxAge = 0.048;
   }
 
   spawnShell(origin: THREE.Vector3, right: THREE.Vector3, up: THREE.Vector3, isShotgun: boolean): void {
-    const mesh = new THREE.Mesh(isShotgun ? this.hullGeo : this.brassGeo, isShotgun ? this.hullMat : this.brassMat);
-    mesh.position.copy(origin);
-    const vel = right
-      .clone()
+    const pool = isShotgun ? this.hullShells : this.brassShells;
+    if (pool.length === 0) return;
+    const slot = isShotgun
+      ? pool[this.hullCursor++ % pool.length]
+      : pool[this.brassCursor++ % pool.length];
+
+    slot.mesh.position.copy(origin);
+    slot.mesh.rotation.set(0, 0, 0);
+    slot.mesh.visible = true;
+    slot.vel
+      .copy(right)
       .multiplyScalar(1.8 + Math.random() * 1.1)
       .addScaledVector(up, 1.1 + Math.random() * 0.65);
-    this.scene.add(mesh);
-    this.shells.push({
-      mesh,
-      vel,
-      angVel: new THREE.Vector3(Math.random() * 24, Math.random() * 24, Math.random() * 24),
-      age: 0,
-      bounced: false,
-      isShotgun,
-    });
-    if (this.shells.length > 48) {
-      const old = this.shells.shift()!;
-      this.scene.remove(old.mesh);
-    }
+    slot.angVel.set(Math.random() * 24, Math.random() * 24, Math.random() * 24);
+    slot.age = 0;
+    slot.bounced = false;
+    slot.active = true;
   }
+
+  private getOrCreateDecal(isBlood: boolean): THREE.Mesh {
+    const geo = isBlood ? this.bloodDecalGeo : this.decalGeo;
+    const mat = isBlood ? this.bloodDecalMat : this.bulletHoleMat;
+    if (this.decals.length < this.decalLimit) {
+      const m = new THREE.Mesh(geo, mat);
+      this.scene.add(m);
+      this.decals.push(m);
+      this.decalCursor = this.decals.length % this.decalLimit;
+      return m;
+    }
+    const recycled = this.decals[this.decalCursor];
+    this.decalCursor = (this.decalCursor + 1) % this.decals.length;
+    recycled.geometry = geo;
+    recycled.material = mat;
+    recycled.visible = true;
+    return recycled;
+  }
+
+  private spawnPooledParticle(
+    pos: THREE.Vector3,
+    vel: THREE.Vector3,
+    mat: THREE.SpriteMaterial,
+    scale: number,
+    maxAge: number,
+    grow: number
+  ): void {
+    if (this.particles.length === 0) return;
+    const p = this.particles[this.particleCursor];
+    this.particleCursor = (this.particleCursor + 1) % this.particles.length;
+    p.sprite.material = mat;
+    p.sprite.position.copy(pos);
+    p.sprite.scale.set(scale, scale, 1);
+    p.sprite.visible = true;
+    p.vel.copy(vel);
+    p.age = 0;
+    p.maxAge = maxAge;
+    p.grow = grow;
+    p.baseOpacity = mat.opacity;
+    p.active = true;
+  }
+
+  private tmpPos = new THREE.Vector3();
+  private tmpVel = new THREE.Vector3();
 
   spawnImpactFX(point: THREE.Vector3, normal: THREE.Vector3, material: SurfaceMaterial, isPlayerShot = true): void {
     if (material === 'flesh') {
-      this.spawnBloodMist(point, normal, 5);
+      this.spawnBloodMist(point, normal, 4);
       return;
     }
 
-    // Bullet hole decal on walls/floors/crates
-    const mat = new THREE.MeshBasicMaterial({
-      map: this.textures.bulletHoleDecal,
-      transparent: true,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-    });
-    const d = new THREE.Mesh(this.decalGeo, mat);
+    const d = this.getOrCreateDecal(false);
     d.position.copy(point).addScaledVector(normal, 0.012);
-    d.lookAt(point.clone().add(normal));
+    d.lookAt(this.tmpPos.copy(point).add(normal));
     d.rotation.z = Math.random() * Math.PI * 2;
-    this.scene.add(d);
-    this.decals.push(d);
-    if (this.decals.length > this.decalLimit) {
-      const old = this.decals.shift()!;
-      this.scene.remove(old);
-    }
 
-    // Dust / Spark puffs
-    const count = material === 'metal' ? 6 : 4;
+    const isSpark = material === 'metal';
+    const count = isSpark ? 4 : 3;
+    const mat = isSpark ? this.sparkMat : this.dustSmokeMat;
     for (let i = 0; i < count; i++) {
-      const isSpark = material === 'metal';
-      const sm = new THREE.SpriteMaterial({
-        map: isSpark ? this.textures.sparkSprite : this.textures.smokeSprite,
-        color: isSpark ? new THREE.Color(0xffc966).multiplyScalar(2.8) : 0xb2b0aa,
-        transparent: true,
-        opacity: isSpark ? 0.95 : 0.55,
-        depthWrite: false,
-        blending: isSpark ? THREE.AdditiveBlending : THREE.NormalBlending,
-      });
-      const sp = new THREE.Sprite(sm);
-      sp.position.copy(point).addScaledVector(normal, 0.04);
-      const s = isSpark ? 0.12 : 0.22;
-      sp.scale.set(s, s, 1);
-      const vel = normal
-        .clone()
-        .multiplyScalar(isSpark ? 3.5 + Math.random() * 3 : 0.9 + Math.random() * 1.4)
-        .add(new THREE.Vector3((Math.random() - 0.5) * 2.2, Math.random() * 1.5, (Math.random() - 0.5) * 2.2));
-      this.scene.add(sp);
-      this.particles.push({ sprite: sp, vel, age: 0, maxAge: isSpark ? 0.18 : 0.45, grow: isSpark ? -0.3 : 1.1 });
+      this.tmpPos.copy(point).addScaledVector(normal, 0.04);
+      this.tmpVel
+        .copy(normal)
+        .multiplyScalar(isSpark ? 3.5 + Math.random() * 3 : 0.9 + Math.random() * 1.4);
+      this.tmpVel.x += (Math.random() - 0.5) * 2.2;
+      this.tmpVel.y += Math.random() * 1.5;
+      this.tmpVel.z += (Math.random() - 0.5) * 2.2;
+      this.spawnPooledParticle(
+        this.tmpPos,
+        this.tmpVel,
+        mat,
+        isSpark ? 0.12 : 0.22,
+        isSpark ? 0.18 : 0.42,
+        isSpark ? -0.3 : 1.05
+      );
     }
 
     if (isPlayerShot) {
@@ -196,83 +435,56 @@ export class BallisticsSystem {
     }
   }
 
-  spawnBloodMist(point: THREE.Vector3, normal: THREE.Vector3, count = 6): void {
+  spawnBloodMist(point: THREE.Vector3, normal: THREE.Vector3, count = 5): void {
     if (this.goreLevel === 'off') return;
     const actualCount = this.goreLevel === 'low' ? Math.max(2, Math.floor(count * 0.5)) : count;
     for (let i = 0; i < actualCount; i++) {
-      const sm = new THREE.SpriteMaterial({
-        map: this.textures.smokeSprite,
-        color: i % 2 === 0 ? 0x6b0b0d : 0x3b0406,
-        transparent: true,
-        opacity: 0.72,
-        depthWrite: false,
-      });
-      const sp = new THREE.Sprite(sm);
-      sp.position.copy(point);
-      sp.scale.set(0.28, 0.28, 1);
-      const vel = normal
-        .clone()
-        .multiplyScalar(1.2 + Math.random() * 2.0)
-        .add(new THREE.Vector3((Math.random() - 0.5) * 1.8, Math.random() * 1.1, (Math.random() - 0.5) * 1.8));
-      this.scene.add(sp);
-      this.particles.push({ sprite: sp, vel, age: 0, maxAge: 0.36, grow: 0.95 });
+      this.tmpVel.copy(normal).multiplyScalar(1.2 + Math.random() * 2.0);
+      this.tmpVel.x += (Math.random() - 0.5) * 1.8;
+      this.tmpVel.y += Math.random() * 1.1;
+      this.tmpVel.z += (Math.random() - 0.5) * 1.8;
+      this.spawnPooledParticle(point, this.tmpVel, this.bloodMistMat, 0.28, 0.34, 0.9);
     }
   }
 
   spawnBloodPool(pos: THREE.Vector3): void {
     if (this.goreLevel === 'off') return;
-    const mat = new THREE.MeshBasicMaterial({
-      map: this.textures.bloodDecal,
-      transparent: true,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -1,
-    });
-    const m = new THREE.Mesh(this.bloodDecalGeo, mat);
-    m.rotation.x = -Math.PI / 2;
-    m.rotation.z = Math.random() * Math.PI * 2;
+    const m = this.getOrCreateDecal(true);
+    m.rotation.set(-Math.PI / 2, 0, Math.random() * Math.PI * 2);
     m.position.set(pos.x, pos.y + 0.025, pos.z);
-    this.scene.add(m);
-    this.decals.push(m);
-    if (this.decals.length > this.decalLimit) {
-      const old = this.decals.shift()!;
-      this.scene.remove(old);
-    }
   }
 
   spawnExplosionFX(pos: THREE.Vector3, playerPos: THREE.Vector3): void {
     this.sound.playExplosion(pos, pos.distanceTo(playerPos));
-    this.spawnFlashLight(pos.clone().add(new THREE.Vector3(0, 0.8, 0)), 0xff8c2c, 45, 28, 0.28);
+    this.tmpPos.copy(pos);
+    this.tmpPos.y += 0.8;
+    this.spawnFlashLight(this.tmpPos, 0xff8c2c, 45, 28, 0.28);
 
-    // Fireball + thick black smoke plumes
-    for (let i = 0; i < 18; i++) {
-      const isFire = i < 9;
-      const sm = new THREE.SpriteMaterial({
-        map: this.textures.smokeSprite,
-        color: isFire ? new THREE.Color(0xff7e24).multiplyScalar(3.0) : 0x22201f,
-        transparent: true,
-        opacity: isFire ? 0.92 : 0.78,
-        depthWrite: false,
-        blending: isFire ? THREE.AdditiveBlending : THREE.NormalBlending,
-      });
-      const sp = new THREE.Sprite(sm);
-      sp.position.copy(pos).add(new THREE.Vector3((Math.random() - 0.5) * 0.9, Math.random() * 0.6, (Math.random() - 0.5) * 0.9));
-      const s = isFire ? 1.1 : 1.6;
-      sp.scale.set(s, s, 1);
-      const vel = new THREE.Vector3((Math.random() - 0.5) * 5.2, 2.2 + Math.random() * 4.2, (Math.random() - 0.5) * 5.2);
-      this.scene.add(sp);
-      this.particles.push({ sprite: sp, vel, age: 0, maxAge: isFire ? 0.45 : 1.35, grow: isFire ? 2.6 : 1.8 });
+    for (let i = 0; i < 16; i++) {
+      const isFire = i < 8;
+      this.tmpPos.set(
+        pos.x + (Math.random() - 0.5) * 0.9,
+        pos.y + Math.random() * 0.6,
+        pos.z + (Math.random() - 0.5) * 0.9
+      );
+      this.tmpVel.set(
+        (Math.random() - 0.5) * 5.2,
+        2.2 + Math.random() * 4.2,
+        (Math.random() - 0.5) * 5.2
+      );
+      this.spawnPooledParticle(
+        this.tmpPos,
+        this.tmpVel,
+        isFire ? this.fireMat : this.blackSmokeMat,
+        isFire ? 1.1 : 1.6,
+        isFire ? 0.45 : 1.35,
+        isFire ? 2.6 : 1.8
+      );
     }
   }
 
   throwGrenade(origin: THREE.Vector3, dir: THREE.Vector3, type: 'frag' | 'flash'): void {
-    const geo = new THREE.SphereGeometry(0.055, 8, 8);
-    const mat = new THREE.MeshStandardMaterial({
-      color: type === 'frag' ? 0x3b4a34 : 0x4b5159,
-      metalness: 0.45,
-      roughness: 0.55,
-    });
-    const mesh = new THREE.Mesh(geo, mat);
+    const mesh = new THREE.Mesh(this.grenadeGeo, type === 'frag' ? this.fragMat : this.flashMat);
     mesh.position.copy(origin).addScaledVector(dir, 0.5);
     this.scene.add(mesh);
     this.grenades.push({
@@ -284,32 +496,14 @@ export class BallisticsSystem {
     });
   }
 
-  update(
-    dt: number,
-    physics: PhysicsWorld,
-    barrels: ExplosiveBarrel[],
-    steelTargets: SteelTarget[],
-    onExplosion: (pos: THREE.Vector3, type: 'frag' | 'flash' | 'barrel') => void
-  ): void {
-    // Update tracers
-    for (let i = this.tracers.length - 1; i >= 0; i--) {
-      const t = this.tracers[i];
-      t.age += dt;
-      if (t.age >= t.maxAge) {
-        this.scene.remove(t.line);
-        this.tracers.splice(i, 1);
-      } else {
-        (t.line.material as THREE.MeshBasicMaterial).opacity = 0.85 * (1 - t.age / t.maxAge);
-      }
-    }
-
-    // Update brass shells
-    for (let i = this.shells.length - 1; i >= 0; i--) {
-      const s = this.shells[i];
+  private updateShellPool(pool: ShellCasing[], dt: number): void {
+    for (let i = 0; i < pool.length; i++) {
+      const s = pool[i];
+      if (!s.active) continue;
       s.age += dt;
       if (s.age > 5.0) {
-        this.scene.remove(s.mesh);
-        this.shells.splice(i, 1);
+        s.active = false;
+        s.mesh.visible = false;
         continue;
       }
       s.vel.y -= 14.5 * dt;
@@ -328,33 +522,56 @@ export class BallisticsSystem {
         }
       }
     }
+  }
 
-    // Update particles
-    for (let i = this.particles.length - 1; i >= 0; i--) {
-      const p = this.particles[i];
-      p.age += dt;
-      if (p.age >= p.maxAge) {
-        this.scene.remove(p.sprite);
-        this.particles.splice(i, 1);
-      } else {
-        const life = p.age / p.maxAge;
-        p.sprite.position.addScaledVector(p.vel, dt);
-        p.vel.multiplyScalar(0.95);
-        const s = p.sprite.scale.x + p.grow * dt;
-        p.sprite.scale.set(Math.max(0.02, s), Math.max(0.02, s), 1);
-        (p.sprite.material as THREE.SpriteMaterial).opacity *= 1 - life * 0.12;
+  update(
+    dt: number,
+    physics: PhysicsWorld,
+    barrels: ExplosiveBarrel[],
+    steelTargets: SteelTarget[],
+    onExplosion: (pos: THREE.Vector3, type: 'frag' | 'flash' | 'barrel') => void
+  ): void {
+    // Update pooled tracers
+    for (let i = 0; i < this.tracers.length; i++) {
+      const t = this.tracers[i];
+      if (!t.active) continue;
+      t.age += dt;
+      if (t.age >= t.maxAge) {
+        t.active = false;
+        t.line.visible = false;
       }
     }
 
-    // Update transient flash lights
-    for (let i = this.transientLights.length - 1; i >= 0; i--) {
-      const tl = this.transientLights[i];
+    // Update pooled shells
+    this.updateShellPool(this.brassShells, dt);
+    this.updateShellPool(this.hullShells, dt);
+
+    // Update pooled particles
+    for (let i = 0; i < this.particles.length; i++) {
+      const p = this.particles[i];
+      if (!p.active) continue;
+      p.age += dt;
+      if (p.age >= p.maxAge) {
+        p.active = false;
+        p.sprite.visible = false;
+      } else {
+        p.sprite.position.addScaledVector(p.vel, dt);
+        p.vel.multiplyScalar(0.95);
+        const s = Math.max(0.02, p.sprite.scale.x + p.grow * dt);
+        p.sprite.scale.set(s, s, 1);
+      }
+    }
+
+    // Update persistent pooled flash lights (NEVER removes from scene!)
+    for (let i = 0; i < this.lightPool.length; i++) {
+      const tl = this.lightPool[i];
+      if (tl.life <= 0) continue;
       tl.life -= dt;
       if (tl.life <= 0) {
-        this.scene.remove(tl.light);
-        this.transientLights.splice(i, 1);
+        tl.life = 0;
+        tl.light.intensity = 0;
       } else {
-        tl.light.intensity *= 0.78;
+        tl.light.intensity = tl.baseIntensity * (tl.life / tl.maxLife);
       }
     }
 

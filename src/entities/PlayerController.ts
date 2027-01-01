@@ -44,6 +44,7 @@ export class PlayerController {
   private currentLean = 0;
   private landingDip = 0;
   private damageShake = 0;
+  private recoilRoll = 0;
   public flashbangBlind = 0;
   public suppression = 0;
   public damageFlash = 0;
@@ -238,6 +239,7 @@ export class PlayerController {
     this.damageFlash = Math.max(0, this.damageFlash - dt * 1.4);
     this.bloodDrops = Math.max(0, this.bloodDrops - dt * 0.14);
     this.damageShake = Math.max(0, this.damageShake - dt * 3.8);
+    this.recoilRoll = damp(this.recoilRoll, 0, 14, dt);
 
     if (!this.alive) {
       this.deathTimer = Math.max(0, this.deathTimer - dt);
@@ -365,7 +367,7 @@ export class PlayerController {
     const euler = new THREE.Euler(
       this.pitch + shakeY,
       this.yaw + shakeX,
-      -this.currentLean * 0.24 + (this.isMoving ? Math.cos(bobTime * 4.5) * bobMul * 0.35 : 0),
+      -this.currentLean * 0.24 + this.recoilRoll + (this.isMoving ? Math.cos(bobTime * 4.5) * bobMul * 0.35 : 0),
       'YXZ'
     );
     camera.quaternion.setFromEuler(euler);
@@ -481,8 +483,9 @@ export class PlayerController {
         const ray = vm.getBarrelRay(camera);
         callbacks.onFireShot(def, stats, ray.origin, ray.dir);
         vm.triggerFireRecoil(stats, def);
-        this.pitch = clamp(this.pitch + stats.recoilPitch * (this.isAds ? 0.48 : 0.72), -Math.PI * 0.46, Math.PI * 0.46);
-        this.yaw += (Math.random() - 0.5) * stats.recoilYaw * (this.isAds ? 0.42 : 0.8);
+        this.pitch = clamp(this.pitch + stats.recoilPitch * (this.isAds ? 0.72 : 1.05), -Math.PI * 0.46, Math.PI * 0.46);
+        this.yaw += (Math.random() - 0.5) * stats.recoilYaw * (this.isAds ? 0.65 : 1.10);
+        this.recoilRoll = clamp(this.recoilRoll + (Math.random() - 0.5) * stats.recoilKickBack * 1.4, -0.14, 0.14);
         sound.playGunshot(def.caliber, stats.suppressed, undefined, true, stats.soundMult);
         if (def.pumpAction) setTimeout(() => sound.playReloadStage('pump'), 210);
         if (def.boltAction) setTimeout(() => sound.playReloadStage('boltAction'), 240);

@@ -34,10 +34,15 @@ function addEmissivePanel(
   scene.add(m);
 }
 
+const envCache = new Map<EnvMood, EnvironmentRig>();
+
 export function buildEnvironment(
   renderer: THREE.WebGLRenderer,
   mood: EnvMood
 ): EnvironmentRig {
+  const cached = envCache.get(mood);
+  if (cached) return cached;
+
   const pmrem = new THREE.PMREMGenerator(renderer);
   pmrem.compileEquirectangularShader();
 
@@ -152,7 +157,7 @@ export function buildEnvironment(
       duskTex.colorSpace = THREE.SRGBColorSpace;
       skyBg = duskTex;
     }
-    return {
+    const rig: EnvironmentRig = {
       envTexture: rt.texture,
       skyBackground: skyBg,
       skyMesh: null,
@@ -163,6 +168,8 @@ export function buildEnvironment(
       backgroundIntensity: mood === 'duskRain' ? 1.0 : backgroundIntensity,
       environmentIntensity,
     };
+    envCache.set(mood, rig);
+    return rig;
   }
 
   const envScene = new THREE.Scene();
@@ -171,7 +178,7 @@ export function buildEnvironment(
   addEmissivePanel(envScene, 18, 8, [12, 6, 10], [0, 0, 0], 0xfff0dd, 2.2);
   const rt = pmrem.fromScene(envScene, 0.04);
   pmrem.dispose();
-  return {
+  const rig: EnvironmentRig = {
     envTexture: rt.texture,
     skyBackground: null,
     skyMesh: null,
@@ -182,4 +189,6 @@ export function buildEnvironment(
     backgroundIntensity,
     environmentIntensity,
   };
+  envCache.set(mood, rig);
+  return rig;
 }

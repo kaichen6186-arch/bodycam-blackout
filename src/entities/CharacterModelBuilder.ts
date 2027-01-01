@@ -4,6 +4,15 @@ import { TextureLibrary } from '../graphics/ProceduralTextures';
 import { AssetManager } from '../assets/AssetManager';
 import { unifyObjectMaterials } from '../graphics/MaterialUnify';
 
+export interface CharacterAnimState {
+  crouching?: boolean;
+  shooting?: boolean;
+  reloading?: boolean;
+  hit?: boolean;
+  attacking?: boolean;
+  spotted?: boolean;
+}
+
 export interface ArticulatedCharacter {
   root: THREE.Group;
   bodyPivot: THREE.Group;
@@ -13,17 +22,32 @@ export interface ArticulatedCharacter {
   leftLeg: THREE.Group;
   rightLeg: THREE.Group;
   muzzlePoint: THREE.Object3D;
+  rifleMount?: THREE.Object3D;
+  baseRiflePos?: THREE.Vector3;
   hitMeshes: THREE.Object3D[];
   mixer?: THREE.AnimationMixer;
   actions?: {
     idle?: THREE.AnimationAction;
     walk?: THREE.AnimationAction;
     run?: THREE.AnimationAction;
+    crouchIdle?: THREE.AnimationAction;
+    crouchWalk?: THREE.AnimationAction;
+    shoot?: THREE.AnimationAction;
+    reload?: THREE.AnimationAction;
+    hit?: THREE.AnimationAction;
+    death?: THREE.AnimationAction;
+    attack?: THREE.AnimationAction;
+    spotted?: THREE.AnimationAction;
   };
   currentAction?: THREE.AnimationAction;
+  deathPlayed?: boolean;
+  recoilKick?: number;
   isRigged?: boolean;
   lastTime?: number;
 }
+
+// Cache retargeted Mixamo clips once so spawning bots never stalls recomputing tracks!
+const retargetedClipCache = new Map<string, THREE.AnimationClip>();
 
 function tagHit(mesh: THREE.Object3D, entityId: string, hitZone: HitZone): void {
   mesh.userData = { entityId, hitZone, surfaceMaterial: hitZone === 'armor' ? 'metal' : 'flesh' };
@@ -97,6 +121,9 @@ function retargetMixamoClip(
   tacScene: THREE.Object3D,
   milScene: THREE.Object3D | null
 ): THREE.AnimationClip {
+  const cached = retargetedClipCache.get(srcClip.name);
+  if (cached) return cached;
+
   const boneMap = new Map<string, string>();
   tacScene.traverse((o) => {
     const nm = o.name || '';
@@ -121,7 +148,6 @@ function retargetMixamoClip(
     if (dot < 0) continue;
     const nodeName = tr.name.slice(0, dot);
     const prop = tr.name.slice(dot + 1);
-    // Only transfer quaternion rotations — skip position/scale so 100x Armature scale never explodes!
     if (prop !== 'quaternion') continue;
     const base = nodeName.replace(/_\d+$/, '');
     const targetName = boneMap.get(base);
@@ -142,7 +168,9 @@ function retargetMixamoClip(
     }
     tracks.push(new THREE.QuaternionKeyframeTrack(`${targetName}.quaternion`, tr.times.slice(), vals));
   }
-  return new THREE.AnimationClip(srcClip.name, srcClip.duration, tracks);
+  const clip = new THREE.AnimationClip(srcClip.name, srcClip.duration, tracks);
+  retargetedClipCache.set(srcClip.name, clip);
+  return clip;
 }
 
 export function buildOperatorModel(
@@ -165,8 +193,6 @@ export function buildOperatorModel(
   muzzlePoint.position.set(0.18, 1.32, 0.90);
   bodyPivot.add(muzzlePoint);
 
-  // Prefer high-poly 31.7k-tri, 19-texture `soldier_tac.glb` (plate carrier, pouches, ComTac headphones!)
-  // animated via retargeted Mixamo combat clips from `soldier_mil.glb`.
   const tacAsset = assets.cloneCharacter('soldier_tac');
   const milSrc = assets.characters.get('soldier_mil') ?? null;
   const soldierAsset = tacAsset ?? assets.cloneCharacter('soldier_mil') ?? assets.cloneCharacter('soldier');
@@ -189,7 +215,6 @@ export function buildOperatorModel(
       const cloned = mats.map((orig) => {
         const cm = (orig as THREE.MeshStandardMaterial).clone();
         if (isTac) {
-          // Preserve ALL remaining real PBR albedo/normal textures on soldier_tac.glb!
           const teamTint = new THREE.Color(isFriendly ? 0xb6c0aa : 0x727984);
           cm.color = cm.color ? cm.color.clone().multiply(teamTint) : teamTint;
           cm.roughness = Math.max(0.78, cm.roughness ?? 0.85);
@@ -212,7 +237,7 @@ export function buildOperatorModel(
     unifyObjectMaterials(model, 'character');
     bodyPivot.add(model);
 
-    // Subtle matte IR IFF patch on rear helmet/cap (never a bright neon cube)
+    // Subtle matte IR IFF patch on rear cap
     const iffColor = isFriendly ? 0x3a6e7a : 0x78322c;
     const iffMat = new THREE.MeshStandardMaterial({
       color: iffColor,
@@ -224,7 +249,12 @@ export function buildOperatorModel(
     beacon.position.set(0, 1.74, -0.09);
     bodyPivot.add(beacon);
 
-    // Equip operator with high-poly PBR rifle extracted from `fp/*.glb` (`Gun_m4a1` / `Gun_ak47`)
+    // Equip operator with high-poly PBR rifle inside a movable rifleMount (for crouch/reload/recoil!)
+    const rifleMount = new THREE.Group();
+    const baseRiflePos = new THREE.Vector3(0.11, 1.29, 0.25);
+    rifleMount.position.copy(baseRiflePos);
+    bodyPivot.add(rifleMount);
+
     const rifleClone =
       assets.cloneFpGunOnly(isFriendly ? 'm4a1' : 'ak47') ??
       assets.cloneHqWeapon(isFriendly ? 'm4a1' : 'ak47') ??
@@ -241,13 +271,10 @@ export function buildOperatorModel(
       const rLen = Math.max(0.25, rsz.z, rsz.x);
       const rScale = 0.78 / rLen;
       rifleClone.scale.setScalar(rScale);
-
-      // Seat neatly in combat grip facing straight forward along +Z
-      rifleClone.position.set(0.11, 1.29, 0.25);
       rifleClone.rotation.set(0, Math.PI, 0);
-      bodyPivot.add(rifleClone);
-      muzzlePoint.position.set(0.11, 1.33, 0.65);
       rifleClone.traverse((o) => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).castShadow = false; });
+      rifleMount.add(rifleClone);
+      muzzlePoint.position.set(0.11, 1.33, 0.65);
     }
 
     const mixer = new THREE.AnimationMixer(model);
@@ -263,25 +290,40 @@ export function buildOperatorModel(
       }
       return undefined;
     };
-    const prepClip = (c: THREE.AnimationClip | undefined) => {
+    const prep = (names: string[], once = false): THREE.AnimationAction | undefined => {
+      const c = findClip(names);
       if (!c) return undefined;
-      return isTac ? retargetMixamoClip(c, model, milSrc?.scene ?? null) : c;
+      const rc = isTac ? retargetMixamoClip(c, model, milSrc?.scene ?? null) : c;
+      const act = mixer.clipAction(rc);
+      if (once) {
+        act.setLoop(THREE.LoopOnce, 1);
+        act.clampWhenFinished = true;
+      }
+      return act;
     };
-    const idleClip = prepClip(findClip(['aim_idle', 'ready_idle', 'idle']));
-    const walkClip = prepClip(findClip(['aim_walk', 'ready_walk', 'walk']));
-    const runClip = prepClip(findClip(['aim_run', 'ready_run', 'run']));
+
     const actions = {
-      idle: idleClip ? mixer.clipAction(idleClip) : undefined,
-      walk: walkClip ? mixer.clipAction(walkClip) : undefined,
-      run: runClip ? mixer.clipAction(runClip) : undefined,
+      idle: prep(['aim_idle', 'ready_idle', 'idle']),
+      walk: prep(['aim_walk', 'ready_walk', 'walk']),
+      run: prep(['aim_run', 'ready_run', 'run']),
+      crouchIdle: prep(['aim_crouch_idle', 'ready_crouch_idle', 'crouch_idle']),
+      crouchWalk: prep(['aim_crouch_walk', 'ready_crouch_walk', 'crouch_walk']),
+      shoot: prep(['shoot'], true),
+      reload: prep(['reload'], true),
+      hit: prep(['hit'], true),
+      death: prep(['death'], true),
     };
     const startAction = actions.idle ?? actions.walk;
-    startAction?.play();
+    if (startAction) {
+      startAction.time = Math.random() * 1.4;
+      startAction.play();
+    }
 
     const hitMeshes = createInvisibleHitboxes(bodyPivot, entityId, 1.0, 'torso');
     return {
       root, bodyPivot, headPivot, leftArm, rightArm, leftLeg, rightLeg,
-      muzzlePoint, hitMeshes, mixer, actions, currentAction: startAction, isRigged: true, lastTime: 0,
+      muzzlePoint, rifleMount, baseRiflePos, hitMeshes, mixer, actions,
+      currentAction: startAction, deathPlayed: false, recoilKick: 0, isRigged: true, lastTime: 0,
     };
   }
 
@@ -358,7 +400,6 @@ export function buildZombieModel(
     else if (archetype === 'sprinter') model.scale.x *= 0.86;
     model.rotation.x = archetype === 'sprinter' ? 0.18 : archetype === 'walker' ? 0.04 : 0.03;
 
-    // Grounded recessed pale-bloodshot eyes (faint emissive ONLY on boss/spitter, no neon arcade orbs!)
     const isSpecial = archetype === 'boss' || archetype === 'spitter';
     const eyeMat = isSpecial
       ? new THREE.MeshStandardMaterial({
@@ -389,10 +430,24 @@ export function buildZombieModel(
       zAsset.animations.find((c) => c.name.toLowerCase().includes(name.toLowerCase()));
     const idleClip = findClip('idle') ?? zAsset.animations[0];
     const walkClip = findClip('walk') ?? zAsset.animations[0];
+    const attackClip = findClip('skill') ?? walkClip;
+    const spottedClip = findClip('enemyspotted') ?? idleClip;
+    const attackAct = attackClip ? mixer.clipAction(attackClip) : undefined;
+    if (attackAct) {
+      attackAct.setLoop(THREE.LoopOnce, 1);
+      attackAct.clampWhenFinished = false;
+    }
+    const spottedAct = spottedClip ? mixer.clipAction(spottedClip) : undefined;
+    if (spottedAct) {
+      spottedAct.setLoop(THREE.LoopOnce, 1);
+      spottedAct.clampWhenFinished = false;
+    }
     const actions = {
       idle: idleClip ? mixer.clipAction(idleClip) : undefined,
       walk: walkClip ? mixer.clipAction(walkClip) : undefined,
       run: walkClip ? mixer.clipAction(walkClip) : undefined,
+      attack: attackAct,
+      spotted: spottedAct,
     };
     const startAction = actions.walk ?? actions.idle;
     if (startAction) {
@@ -403,7 +458,7 @@ export function buildZombieModel(
     const hitMeshes = createInvisibleHitboxes(bodyPivot, entityId, scale, archetype === 'brute' ? 'armor' : 'torso');
     return {
       root, bodyPivot, headPivot, leftArm, rightArm, leftLeg, rightLeg,
-      muzzlePoint, hitMeshes, mixer, actions, currentAction: startAction, isRigged: true, lastTime: 0,
+      muzzlePoint, hitMeshes, mixer, actions, currentAction: startAction, deathPlayed: false, isRigged: true, lastTime: 0,
     };
   }
 
@@ -415,44 +470,98 @@ export function buildZombieModel(
   return { root, bodyPivot, headPivot, leftArm, rightArm, leftLeg, rightLeg, muzzlePoint, hitMeshes };
 }
 
+function transitionAction(c: ArticulatedCharacter, desired: THREE.AnimationAction | undefined, fade = 0.16): void {
+  if (!desired || desired === c.currentAction) return;
+  c.currentAction?.fadeOut(fade);
+  desired.reset().fadeIn(fade).play();
+  c.currentAction = desired;
+}
+
 export function animateCharacter(
   c: ArticulatedCharacter,
   time: number,
   speed: number,
   alive: boolean,
   deathTime: number,
-  isZombie = false
+  isZombie = false,
+  state?: CharacterAnimState
 ): void {
   const dt = c.lastTime !== undefined && time >= c.lastTime ? Math.min(0.08, time - c.lastTime) : 0.016;
   c.lastTime = time;
 
   if (!alive) {
+    if (c.isRigged && c.mixer && c.actions?.death && !isZombie) {
+      if (!c.deathPlayed) {
+        c.deathPlayed = true;
+        transitionAction(c, c.actions.death, 0.12);
+      }
+      c.mixer.update(dt);
+      if (c.rifleMount) c.rifleMount.visible = false;
+      return;
+    }
     const fall = Math.min(1, deathTime * 2.8);
     c.bodyPivot.rotation.x = -fall * (Math.PI * 0.48);
     c.bodyPivot.position.y = -fall * 0.12;
     return;
   }
 
+  c.deathPlayed = false;
   c.bodyPivot.rotation.x = 0;
   c.bodyPivot.position.y = 0;
+  if (c.rifleMount) c.rifleMount.visible = true;
 
   if (c.isRigged && c.mixer && c.actions) {
-    const desired =
-      isZombie
-        ? speed > 0.35 ? c.actions.walk : c.actions.idle
-        : speed > 4.2 ? c.actions.run
-        : speed > 0.35 ? c.actions.walk
-        : c.actions.idle;
+    let desired: THREE.AnimationAction | undefined;
+    if (isZombie) {
+      if (state?.attacking && c.actions.attack) {
+        desired = c.actions.attack;
+      } else if (state?.spotted && c.actions.spotted) {
+        desired = c.actions.spotted;
+      } else {
+        desired = speed > 0.35 ? c.actions.walk : c.actions.idle;
+      }
+      transitionAction(c, desired, 0.14);
+      if (desired) {
+        desired.timeScale =
+          desired === c.actions.attack ? 1.35
+          : desired === c.actions.spotted ? 1.15
+          : Math.max(0.75, Math.min(2.1, speed / 2.2));
+      }
+      // Subtle hit flinch tilt
+      c.bodyPivot.rotation.x = state?.hit ? -0.14 : 0;
+    } else {
+      if (state?.reloading && c.actions.reload) {
+        desired = c.actions.reload;
+      } else if (state?.hit && c.actions.hit) {
+        desired = c.actions.hit;
+      } else if (state?.shooting && c.actions.shoot) {
+        desired = c.actions.shoot;
+      } else if (state?.crouching) {
+        desired = speed > 0.35 ? (c.actions.crouchWalk ?? c.actions.walk) : (c.actions.crouchIdle ?? c.actions.idle);
+      } else {
+        desired = speed > 4.2 ? c.actions.run : speed > 0.35 ? c.actions.walk : c.actions.idle;
+      }
+      transitionAction(c, desired, state?.shooting ? 0.06 : 0.16);
+      if (desired) {
+        desired.timeScale =
+          desired === c.actions.walk || desired === c.actions.crouchWalk
+            ? Math.max(0.75, speed / 2.8)
+            : 1.0;
+      }
 
-    if (desired && desired !== c.currentAction) {
-      c.currentAction?.fadeOut(0.18);
-      desired.reset().fadeIn(0.18).play();
-      c.currentAction = desired;
-    }
-    if (desired) {
-      desired.timeScale = isZombie
-        ? Math.max(0.75, Math.min(2.1, speed / 2.2))
-        : desired === c.actions.walk ? Math.max(0.75, speed / 2.8) : 1.0;
+      // Dynamic rifle mount height & kickback for crouch / reload / shooting!
+      if (c.rifleMount && c.baseRiflePos) {
+        c.recoilKick = state?.shooting ? 0.055 : Math.max(0, (c.recoilKick ?? 0) - dt * 0.38);
+        const targetY =
+          c.baseRiflePos.y +
+          (state?.crouching ? -0.34 : 0) +
+          (state?.reloading ? -0.14 : 0);
+        const targetZ = c.baseRiflePos.z - (c.recoilKick ?? 0);
+        c.rifleMount.position.y += (targetY - c.rifleMount.position.y) * Math.min(1, dt * 12);
+        c.rifleMount.position.z = targetZ;
+        const targetPitch = state?.reloading ? 0.28 : state?.shooting ? -0.06 : 0;
+        c.rifleMount.rotation.x += (targetPitch - c.rifleMount.rotation.x) * Math.min(1, dt * 14);
+      }
     }
     c.mixer.update(dt);
     return;

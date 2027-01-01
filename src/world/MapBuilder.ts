@@ -839,6 +839,23 @@ export class MapBuilder {
           rMat.transparent = true;
           rMat.depthWrite = false;
         }
+        // Smart distance & facing frustum culling (zero quality loss in foreground!)
+        const origBeforeRender = reflector.onBeforeRender.bind(reflector);
+        const puddleCenter = new THREE.Vector3(x, y, z);
+        const camDir = new THREE.Vector3();
+        const toPuddle = new THREE.Vector3();
+        let reflFrame = 0;
+        reflector.onBeforeRender = (renderer, scene, camera, geometry, material, group) => {
+          const distSq = camera.position.distanceToSquared(puddleCenter);
+          if (distSq > 900) return; // > 30m: skip offscreen render
+          toPuddle.subVectors(puddleCenter, camera.position);
+          if (distSq > 36) {
+            camera.getWorldDirection(camDir);
+            if (camDir.dot(toPuddle.normalize()) < -0.25) return; // behind camera
+          }
+          if (distSq > 256 && ((reflFrame++ & 1) === 1)) return; // 16-30m: alternate frames
+          origBeforeRender(renderer, scene, camera, geometry, material, group);
+        };
         this.group.add(reflector);
         return;
       } catch {

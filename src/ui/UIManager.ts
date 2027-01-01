@@ -78,6 +78,9 @@ export class UIManager {
       this.hudUI.closeOverlays();
       this.pauseShowSettings = false;
       this.menuUI.render(this.root, this.engine);
+    } else if (screen === 'loading') {
+      this.hudUI.closeOverlays();
+      this.renderLoading();
     } else if (screen === 'paused') {
       this.hudUI.closeOverlays();
       this.renderPause();
@@ -96,6 +99,28 @@ export class UIManager {
     } else if (screen === 'playing') {
       this.hudUI.update(0, this.engine);
     }
+  }
+
+  private renderLoading(): void {
+    const pct = Math.max(0, Math.min(100, Math.round(this.engine.loadingProgress)));
+    this.root.innerHTML = `
+      <div class="modal-backdrop" style="background:rgba(5,7,10,0.96);flex-direction:column;gap:18px;">
+        <div class="panel" style="width:min(520px,90vw);padding:32px;display:flex;flex-direction:column;gap:14px;">
+          <div class="eyebrow" style="color:var(--amber);">● DEPLOYING OPERATION // ${this.engine.currentConfig.mode.toUpperCase()}</div>
+          <h2 style="font-family:var(--font-display);font-size:38px;letter-spacing:0.1em;margin:0;">${this.engine.loadingMapName || this.engine.currentConfig.map.toUpperCase()}</h2>
+          <div style="width:100%;height:6px;background:rgba(255,255,255,0.10);overflow:hidden;border-radius:1px;">
+            <div id="load-bar-fill" style="height:100%;width:${pct}%;background:var(--amber);transition:width 0.12s linear;"></div>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;" class="mono">
+            <span id="load-stage-txt" style="font-size:11px;color:var(--text-dim);letter-spacing:0.1em;">${this.engine.loadingStage || 'PREPARING SECTOR...'}</span>
+            <span id="load-pct-txt" style="font-size:12px;color:var(--amber);font-weight:700;">${pct}%</span>
+          </div>
+          <div class="mono muted" style="font-size:10px;border-top:1px solid var(--border);padding-top:10px;letter-spacing:0.08em;">
+            [WASD] MOVE • [SHIFT] SPRINT • [C] CROUCH • [Q/E] LEAN • [F] LIGHT • [N] NVG • [R] RELOAD
+          </div>
+        </div>
+      </div>
+    `;
   }
 
   private renderPause(): void {
@@ -148,7 +173,15 @@ export class UIManager {
     if (this.engine.screen !== this.lastScreen) {
       this.renderScreen(this.engine.screen);
     }
-    if (this.engine.screen === 'playing') {
+    if (this.engine.screen === 'loading') {
+      const pct = Math.max(0, Math.min(100, Math.round(this.engine.loadingProgress)));
+      const bar = this.root.querySelector('#load-bar-fill') as HTMLElement | null;
+      const stage = this.root.querySelector('#load-stage-txt');
+      const pctEl = this.root.querySelector('#load-pct-txt');
+      if (bar) bar.style.width = `${pct}%`;
+      if (stage) stage.textContent = this.engine.loadingStage;
+      if (pctEl) pctEl.textContent = `${pct}%`;
+    } else if (this.engine.screen === 'playing') {
       this.hudAccum += dt;
       if (this.hudAccum >= 0.05) { // crisp 20Hz DOM HUD refresh (zero lag on 3D frame rate!)
         this.hudUI.update(this.hudAccum, this.engine);

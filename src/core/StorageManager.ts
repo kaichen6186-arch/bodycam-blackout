@@ -70,6 +70,14 @@ function deepMerge<T extends Record<string, any>>(target: T, source: Partial<T>)
 }
 
 export class StorageManager {
+  static hasSavedSettings(): boolean {
+    try {
+      return Boolean(localStorage.getItem(SETTINGS_KEY));
+    } catch {
+      return false;
+    }
+  }
+
   static loadSettings(): GameSettings {
     try {
       const raw = localStorage.getItem(SETTINGS_KEY);

@@ -63,8 +63,19 @@ export class SettingsUI {
 
     let bodyHtml = '';
     if (this.activeTab === 'graphics') {
+      const hw = engine.detectedHardware;
+      const hwBanner = hw ? `
+        <div class="setting-row" style="background:rgba(229,169,60,0.08);border:1px solid rgba(229,169,60,0.28);padding:9px 12px;border-radius:2px;margin-bottom:6px;">
+          <div>
+            <div class="s-label" style="color:var(--amber);">AUTO-DETECTED HARDWARE</div>
+            <div class="s-desc">${hw.gpu} • ${hw.cores} threads • RECOMMENDED: <strong>${hw.recommendedPreset.toUpperCase()}</strong> (${hw.reason})</div>
+          </div>
+          <button class="btn btn-sm btn-primary" id="set-autodetect">AUTO-DETECT</button>
+        </div>
+      ` : '';
       bodyHtml = `
-        ${selectRow('set-preset', 'Quality Preset', 'MAX pushes full photorealism (heavy GPU). LOW runs fast everywhere.', [
+        ${hwBanner}
+        ${selectRow('set-preset', 'Quality Preset', 'Auto-selected from your specs on first launch. Adjust anytime.', [
           ['low', 'LOW (FAST 60+ FPS)'], ['medium', 'MEDIUM'], ['high', 'HIGH'], ['ultra', 'ULTRA'], ['max', 'MAX (PHOTOREAL)'], ['custom', 'CUSTOM']
         ], s.graphics.preset)}
         ${sliderRow('set-res', 'Resolution Scale', 'Internal 3D framebuffer multiplier.', 0.5, 1.5, 0.05, s.graphics.resolutionScale, (v) => `${Math.round(v * 100)}%`)}
@@ -201,6 +212,11 @@ export class SettingsUI {
       </div>
     `;
 
+    container.querySelector('#set-autodetect')?.addEventListener('click', () => {
+      engine.sound.playUI('click');
+      engine.runAutoDetectPreset(true);
+      this.render(container, engine, this.onClose);
+    });
     container.querySelector('#set-reset-hdr')?.addEventListener('click', () => {
       engine.sound.playUI('click');
       engine.updateSettings(StorageManager.resetSettings());

@@ -17,6 +17,7 @@ import { InputManager } from '../core/InputManager';
 import { bus } from '../core/EventBus';
 import { getTextureLibrary, TextureLibrary, upgradeLibraryWithScannedPBR } from '../graphics/ProceduralTextures';
 import { buildEnvironment, EnvironmentRig } from '../graphics/EnvironmentBuilder';
+import { DetectedHardwareInfo, detectHardwarePreset } from '../graphics/HardwareDetect';
 import { RenderPipeline } from '../graphics/RenderPipeline';
 import { updateUnifyTime } from '../graphics/MaterialUnify';
 import { AssetManager } from '../assets/AssetManager';
@@ -37,9 +38,10 @@ import { ZombieAIController } from '../entities/ZombieAIController';
 import { ALPHA_BOT_NAMES, SYNDICATE_BOT_NAMES, getRankFromXp } from '../data/ranksData';
 import { CONTRACTS, computeWeaponStats } from '../data/attachmentsData';
 import { getWeaponById } from '../data/weaponsData';
+import { applyQualityPreset } from '../types/settings';
 import { clamp, damp } from '../core/MathUtils';
 
-export type EngineScreen = 'menu' | 'playing' | 'paused' | 'summary';
+export type EngineScreen = 'menu' | 'loading' | 'playing' | 'paused' | 'summary';
 
 export class GameEngine {
   public readonly canvas: HTMLCanvasElement;
@@ -52,6 +54,10 @@ export class GameEngine {
   public readonly textures: TextureLibrary;
 
   public screen: EngineScreen = 'menu';
+  public detectedHardware: DetectedHardwareInfo | null = null;
+  public loadingProgress = 0;
+  public loadingStage = '';
+  public loadingMapName = '';
   public currentConfig: MatchConfig = {
     mode: 'tdm',
     map: 'millworks',
@@ -127,6 +133,7 @@ export class GameEngine {
     this.audio = new BodycamAudioEngine(this.settings.audio);
     this.sound = new SoundBank(this.audio);
     this.pipeline = new RenderPipeline(canvas, this.menuScene, this.menuCamera, this.settings);
+    this.runAutoDetectPreset(!StorageManager.hasSavedSettings());
     this.textures = getTextureLibrary(this.pipeline.getMaxAnisotropy());
     upgradeLibraryWithScannedPBR(this.textures, (name) => AssetManager.get().getTexture(name));
 
@@ -595,11 +602,40 @@ export class GameEngine {
     bus.emit('profileChanged', next);
   }
 
+  runAutoDetectPreset(applyNow: boolean): DetectedHardwareInfo {
+    const info = detectHardwarePreset(this.pipeline.renderer.getContext());
+    this.detectedHardware = info;
+    if (applyNow) {
+      const next = applyQualityPreset(this.settings, info.recommendedPreset);
+      this.settings = next;
+      StorageManager.saveSettings(next);
+      this.input.updateSettings(next);
+      this.player?.updateReferences(this.profile, next);
+      this.pipeline.applySettings(next);
+      bus.emit('settingsChanged', next);
+    }
+    return info;
+  }
+
   // ======================= MATCH LIFECYCLE =======================
-  startMatch(config: MatchConfig): void {
+  async startMatch(config: MatchConfig): Promise<void> {
+    if (this.screen === 'loading') return;
     this.audio.unlock();
     this.currentConfig = { ...config };
-    this.screen = 'playing';
+    this.screen = 'loading';
+    this.loadingProgress = 8;
+    this.loadingStage = 'INITIALIZING TACTICAL SECTOR...';
+    this.loadingMapName =
+      config.map === 'millworks' ? 'SECTOR 04: MILLWORKS' :
+      config.map === 'pripyat' ? 'PRIPYAT COURT' :
+      config.map === 'quarantine' ? 'SITE 19: SUBWAY' :
+      'KILLHOUSE RANGE';
+    this.input.setGameplayActive(false);
+    this.input.exitPointerLock();
+
+    const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    await nextFrame();
+
     this.matchEndedFlag = false;
     this.matchTime = 0;
     this.alphaScore = 0;
@@ -620,6 +656,10 @@ export class GameEngine {
     this.hadPointerLockInMatch = false;
     this.hudModalOpen = false;
 
+    this.loadingProgress = 25;
+    this.loadingStage = 'BUILDING MAP GEOMETRY & COLLIDERS...';
+    await nextFrame();
+
     // Fresh world scene
     this.worldScene = new THREE.Scene();
     this.physics.clear();
@@ -633,6 +673,10 @@ export class GameEngine {
     else if (config.map === 'quarantine') this.activeMap = buildQuarantineMap(this.physics, this.textures, isBlackout, enablePlanar, shadowSize);
     else this.activeMap = buildRangeMap(this.physics, this.textures, isBlackout);
 
+    this.loadingProgress = 52;
+    this.loadingStage = 'CALIBRATING LIGHTING & ATMOSPHERE...';
+    await nextFrame();
+
     this.activeEnv = buildEnvironment(this.pipeline.renderer, this.activeMap.mood);
     this.worldScene.background = this.activeEnv.skyBackground ?? this.activeEnv.backgroundColor;
     this.worldScene.backgroundBlurriness = this.activeEnv.backgroundBlurriness;
@@ -644,6 +688,7 @@ export class GameEngine {
     this.worldScene.add(this.activeMap.group);
 
     this.ballistics.setScene(this.worldScene);
+    this.ballistics.prewarm();
     this.ballistics.setDecalLimit(this.settings.graphics.decalLimit);
     this.ballistics.setGoreLevel(this.settings.gameplay.goreLevel);
     this.botAI.setScene(this.worldScene);
@@ -658,17 +703,9 @@ export class GameEngine {
     const spawn = this.activeMap.alphaSpawns[0] ?? new THREE.Vector3(0, 0.1, 14);
     this.player.respawn(spawn, 0, this.vm);
 
-    this.pipeline.setWorldScene(this.worldScene, this.worldCamera);
-    this.pipeline.setViewmodelScene(this.vm.scene, this.vm.camera);
-    this.pipeline.setN8AOEnabled(this.settings.graphics.aoQuality !== 'off');
-    if (this.activeMap.mood === 'overcast') {
-      this.pipeline.setGodraysLight(this.activeMap.sunLight, { color: 0xeef4fa, maxDensity: 0.46, density: 1 / 72 });
-    } else if (this.activeMap.mood === 'duskRain') {
-      this.pipeline.setGodraysLight(this.activeMap.sunLight, { color: 0x1e324d, maxDensity: 0.12, density: 1 / 190 });
-    } else {
-      this.pipeline.setGodraysLight(null);
-    }
-    this.audio.startAmbience(this.activeMap.mood === 'underground' ? 'underground' : this.activeMap.mood === 'duskRain' ? 'duskRain' : 'overcast');
+    this.loadingProgress = 72;
+    this.loadingStage = 'DEPLOYING SQUAD & HOSTILES...';
+    await nextFrame();
 
     // Spawn bots / waves by mode
     if (config.mode === 'tdm') {
@@ -699,6 +736,35 @@ export class GameEngine {
       bus.emit('banner', { title: 'TACTICAL RANGE', subtitle: '[B] SWAP WEAPON  •  [L] BLACKOUT TOGGLE', color: 'cyan', duration: 3.2 });
     }
 
+    this.pipeline.setWorldScene(this.worldScene, this.worldCamera);
+    this.pipeline.setViewmodelScene(this.vm.scene, this.vm.camera);
+    this.pipeline.setN8AOEnabled(this.settings.graphics.aoQuality !== 'off');
+    if (this.activeMap.mood === 'overcast') {
+      this.pipeline.setGodraysLight(this.activeMap.sunLight, { color: 0xeef4fa, maxDensity: 0.46, density: 1 / 72 });
+    } else if (this.activeMap.mood === 'duskRain') {
+      this.pipeline.setGodraysLight(this.activeMap.sunLight, { color: 0x1e324d, maxDensity: 0.12, density: 1 / 190 });
+    } else {
+      this.pipeline.setGodraysLight(null);
+    }
+
+    this.loadingProgress = 90;
+    this.loadingStage = 'PRE-COMPILING GPU SHADERS...';
+    await nextFrame();
+
+    // Pre-compile all world & viewmodel shaders up front so first shot & deploy NEVER hitch!
+    try {
+      this.pipeline.renderer.compile(this.worldScene, this.worldCamera);
+      this.pipeline.renderer.compile(this.vm.scene, this.vm.camera);
+    } catch {
+      // safe fallback
+    }
+
+    this.loadingProgress = 100;
+    this.loadingStage = 'OPTICS ONLINE // DEPLOYING';
+    await nextFrame();
+
+    this.audio.startAmbience(this.activeMap.mood === 'underground' ? 'underground' : this.activeMap.mood === 'duskRain' ? 'duskRain' : 'overcast');
+    this.screen = 'playing';
     this.input.setGameplayActive(true);
     this.input.requestPointerLock();
     bus.emit('ammoChanged', undefined);

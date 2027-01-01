@@ -22,6 +22,10 @@ export interface ZombieEntity {
   deathTime: number;
   model: ArticulatedCharacter;
   attackCooldown: number;
+  attackAnimTimer: number;
+  spottedAnimTimer: number;
+  hasSpotted: boolean;
+  hitAnimTimer: number;
   groanTimer: number;
   path: THREE.Vector3[];
   pathTimer: number;
@@ -84,6 +88,10 @@ export class ZombieAIController {
       deathTime: 0,
       model,
       attackCooldown: 0,
+      attackAnimTimer: 0,
+      spottedAnimTimer: 0,
+      hasSpotted: false,
+      hitAnimTimer: 0,
       groanTimer: 2 + Math.random() * 5,
       path: [],
       pathTimer: 0,
@@ -111,6 +119,7 @@ export class ZombieAIController {
     const armorMult = zone === 'armor' ? 0.28 : 1.0;
     const actualDmg = amount * armorMult;
     z.hp -= actualDmg;
+    z.hitAnimTimer = 0.25;
     if (z.hp <= 0) {
       z.hp = 0;
       z.alive = false;
@@ -146,6 +155,9 @@ export class ZombieAIController {
       }
 
       z.attackCooldown = Math.max(0, z.attackCooldown - dt);
+      z.attackAnimTimer = Math.max(0, z.attackAnimTimer - dt);
+      z.spottedAnimTimer = Math.max(0, z.spottedAnimTimer - dt);
+      z.hitAnimTimer = Math.max(0, z.hitAnimTimer - dt);
       z.blindTimer = Math.max(0, z.blindTimer - dt);
       z.groanTimer -= dt;
       if (z.groanTimer <= 0) {
@@ -173,6 +185,10 @@ export class ZombieAIController {
       }
 
       if (!Number.isFinite(bestDist)) continue;
+      if (!z.hasSpotted && bestDist < 18) {
+        z.hasSpotted = true;
+        z.spottedAnimTimer = 1.05;
+      }
 
       z.pathTimer -= dt;
       if (z.pathTimer <= 0 || z.path.length === 0) {
@@ -232,13 +248,18 @@ export class ZombieAIController {
       const reach = z.archetype === 'boss' ? 2.45 : z.archetype === 'spitter' ? 7.5 : 1.65;
       if (bestDist <= reach && z.attackCooldown <= 0 && z.blindTimer <= 0) {
         z.attackCooldown = z.archetype === 'sprinter' ? 0.85 : z.archetype === 'boss' ? 1.45 : 1.15;
+        z.attackAnimTimer = 0.75;
         sound.playZombieSound('attack', z.pos);
         onAttackTarget(targetId, isPlayer, z.damage, z.pos);
       }
 
       z.model.root.position.copy(z.pos);
       z.model.root.rotation.y = z.yaw;
-      animateCharacter(z.model, time, Math.hypot(z.vel.x, z.vel.z), true, 0, true);
+      animateCharacter(z.model, time, Math.hypot(z.vel.x, z.vel.z), true, 0, true, {
+        attacking: z.attackAnimTimer > 0,
+        spotted: z.spottedAnimTimer > 0,
+        hit: z.hitAnimTimer > 0,
+      });
     }
   }
 }

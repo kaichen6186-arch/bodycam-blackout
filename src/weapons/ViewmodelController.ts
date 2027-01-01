@@ -282,16 +282,16 @@ export class ViewmodelController {
   triggerFireRecoil(stats: ComputedWeaponStats, def: WeaponDefinition): void {
     const kick = stats.recoilKickBack;
     this.recoilPos.impulse(
-      (Math.random() - 0.5) * kick * 0.35,
-      kick * 0.45,
-      kick * 4.2
+      (Math.random() - 0.5) * kick * 0.45,
+      kick * 0.68,
+      kick * 5.4
     );
     this.recoilRot.impulse(
-      stats.recoilPitch * 7.8,
-      (Math.random() - 0.5) * stats.recoilYaw * 6.5,
-      (Math.random() - 0.5) * 1.4
+      stats.recoilPitch * 10.5,
+      (Math.random() - 0.5) * stats.recoilYaw * 8.5,
+      (Math.random() - 0.5) * 2.4
     );
-    this.boltKick.impulse(1.65);
+    this.boltKick.impulse(1.85);
 
     this.muzzleTimer = 0.048 * Math.max(0.5, stats.muzzleFlashMult);
     if (def.pumpAction) this.pumpOffset = 0.45;

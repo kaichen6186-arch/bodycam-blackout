@@ -37,6 +37,12 @@ export interface BotEntity {
   blindTimer: number;
   calloutCooldown: number;
   reactionTimer: number;
+  // Animation & throttled LOS state
+  shootAnimTimer: number;
+  hitAnimTimer: number;
+  isCrouching: boolean;
+  losTimer: number;
+  cachedTarget: TargetableEntity | null;
   // Scoreboard stats
   kills: number;
   deaths: number;
@@ -129,6 +135,11 @@ export class BotAIController {
       blindTimer: 0,
       calloutCooldown: 3 + Math.random() * 4,
       reactionTimer: tune.reaction,
+      shootAnimTimer: 0,
+      hitAnimTimer: 0,
+      isCrouching: false,
+      losTimer: Math.random() * 0.14,
+      cachedTarget: null,
       kills: 0,
       deaths: 0,
       assists: 0,
@@ -162,6 +173,7 @@ export class BotAIController {
   damageBot(bot: BotEntity, amount: number, zone: HitZone): boolean {
     if (!bot.alive) return false;
     bot.hp -= amount;
+    bot.hitAnimTimer = 0.26;
     if (bot.hp <= 0) {
       bot.hp = 0;
       bot.alive = false;
@@ -220,6 +232,9 @@ export class BotAIController {
       b.calloutCooldown = Math.max(0, b.calloutCooldown - dt);
       b.blindTimer = Math.max(0, b.blindTimer - dt);
       b.fireCooldown = Math.max(0, b.fireCooldown - dt);
+      b.shootAnimTimer = Math.max(0, b.shootAnimTimer - dt);
+      b.hitAnimTimer = Math.max(0, b.hitAnimTimer - dt);
+      b.losTimer -= dt;
       b.pathTimer -= dt;
 
       if (b.reloadTimer > 0) {
@@ -229,20 +244,26 @@ export class BotAIController {
 
       const eyePos = new THREE.Vector3(b.pos.x, b.pos.y + 1.52, b.pos.z);
 
-      // Acquire nearest visible hostile
-      let bestTarget: TargetableEntity | null = null;
-      let bestDist = 48;
-      if (b.blindTimer <= 0) {
-        for (const t of targets) {
-          if (!t.alive || t.id === b.id) continue;
-          if (!isFfa && t.team === b.team) continue;
-          const d = eyePos.distanceTo(t.eyePos);
-          if (d < bestDist && physics.hasLineOfSight(eyePos, t.eyePos)) {
-            bestDist = d;
-            bestTarget = t;
+      // Staggered LOS refresh (~8-10 Hz per bot) eliminates frame-spike raycast bursts!
+      if (b.losTimer <= 0 || (b.cachedTarget && !b.cachedTarget.alive)) {
+        b.losTimer = 0.11 + Math.random() * 0.05;
+        let found: TargetableEntity | null = null;
+        let foundDist = 48;
+        if (b.blindTimer <= 0) {
+          for (const t of targets) {
+            if (!t.alive || t.id === b.id) continue;
+            if (!isFfa && t.team === b.team) continue;
+            const d = eyePos.distanceTo(t.eyePos);
+            if (d < foundDist && physics.hasLineOfSight(eyePos, t.eyePos)) {
+              foundDist = d;
+              found = t;
+            }
           }
         }
+        b.cachedTarget = found;
       }
+      const bestTarget = b.blindTimer <= 0 && b.cachedTarget?.alive ? b.cachedTarget : null;
+      const bestDist = bestTarget ? eyePos.distanceTo(bestTarget.eyePos) : 48;
 
       let moveGoal: THREE.Vector3 | null = null;
       let moveSpeed = 3.6;
@@ -300,6 +321,7 @@ export class BotAIController {
           } else {
             b.ammo--;
             b.fireCooldown = 0.14 + Math.random() * 0.16;
+            b.shootAnimTimer = 0.18;
             const mz = new THREE.Vector3();
             b.model.muzzlePoint.getWorldPosition(mz);
             const aimDir = new THREE.Vector3().subVectors(bestTarget.eyePos, mz).normalize();
@@ -388,7 +410,14 @@ export class BotAIController {
 
       b.model.root.position.copy(b.pos);
       b.model.root.rotation.y = b.yaw;
-      animateCharacter(b.model, time, Math.hypot(b.vel.x, b.vel.z), true, 0, false);
+      const spd = Math.hypot(b.vel.x, b.vel.z);
+      b.isCrouching = Boolean((bestTarget && bestDist > 12 && spd < 0.85) || (b.team === 'alpha' && this.squadOrder === 'hold' && spd < 0.5));
+      animateCharacter(b.model, time, spd, true, 0, false, {
+        crouching: b.isCrouching,
+        shooting: b.shootAnimTimer > 0,
+        reloading: b.reloadTimer > 0,
+        hit: b.hitAnimTimer > 0,
+      });
     }
   }
 }
