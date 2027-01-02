@@ -1,0 +1,20 @@
+BODYCAM: BLACKOUT — Open-Source CC0 Audio Credits (Public Domain / CC0 1.0 Universal)
+
+All sound effects in this directory are CC0 / Public Domain open-source recordings:
+- Firearm gunshots (pistol_9mm, pistol_1911, smg_m45, rifle_ak47, rifle_ar15, shotgun_m12, sniper_arisaka): CC0 firearm recordings
+- Zombie vocals (zombie_groan_1..4, zombie_attack_1..3, zombie_death_1..3): "Zombies Sound Pack" by artisticdude (OpenGameArt, CC0)
+- Zombie hurt grunts & boss roars (zombie_hit_1..3, zombie_boss_1..2): "80 CC0 Creature SFX" by rubberduck (OpenGameArt, CC0)
+- Boss monster roar (zombie_boss_3): "16 Monster Growls" by starninjas (OpenGameArt, CC0)
+- Weapon reloads & dry fire (reload_mag_out, reload_mag_in, dry_fire): "Gun Reload Sound Effects" by BMacZero (OpenGameArt, CC0)
+- Shotgun rack & rifle reload (reload_pump, reload_bolt_action): "Gun Reload Sounds" by SpringySpringo (OpenGameArt, CC0)
+- Bolt lock click (reload_bolt): "Gun Reload Lock or Click Sound" (OpenGameArt, CC0)
+- Melee swings (melee_swing_1..2): "Swishes Sound Pack" by artisticdude (OpenGameArt, CC0)
+- Blunt melee & heavy impacts (melee_hit_flesh_1..2, melee_hit_world, impact_concrete_2): "10 Impact/Shield Blocks" by starninjas (OpenGameArt, CC0)
+- Metal, wood, concrete, shell bounce, steel ding, armor plate & switch clicks: "100 CC0 Metal and Wood SFX" by rubberduck (OpenGameArt, CC0)
+- Water splashes, rain loop & wet flesh impacts (step_puddle_1..2, amb_rain, impact_flesh_1..2): "40 CC0 Water/Splash/Slime SFX" by rubberduck (OpenGameArt, CC0)
+- Footsteps concrete & gravel (step_concrete_1..2, step_gravel_1..2): "Footsteps" by GboxMikeFozzy (OpenGameArt, CC0)
+- Footsteps leather/cloth/metal & medkit wrap (zombie_step_1..2, step_metal_1..2, heal_medkit): "Footsteps Leather Cloth Armor" (OpenGameArt, CC0)
+- Explosions & flashbang (explosion_1..2, flashbang_1): "25 CC0 Bang / Firework SFX" by rubberduck (OpenGameArt, CC0)
+- Radio static chirp (radio_chirp): "Radio Noise 1" (OpenGameArt, CC0)
+- Underground rumble & overcast ambience (amb_underground, amb_overcast): "Low Rumbling" & "Rain on Window Loop" (OpenGameArt, CC0)
+- UI sounds (ui_click, ui_hover, ui_buy, ui_rankup): "UI Sound Effects Pack" (OpenGameArt, CC0)

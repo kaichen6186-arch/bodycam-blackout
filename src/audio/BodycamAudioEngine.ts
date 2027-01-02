@@ -1,5 +1,6 @@
 import { AudioSettings } from '../types/settings';
 import { clamp, damp } from '../core/MathUtils';
+import { AssetManager } from '../assets/AssetManager';
 
 function createClippingCurve(amount: number): Float32Array<ArrayBuffer> {
   const samples = 1024;
@@ -71,6 +72,9 @@ export class BodycamAudioEngine {
   private outdoorWet: GainNode | null = null;
   private ambienceNodes: AudioNode[] = [];
   private ambienceStops: Array<() => void> = [];
+  private ambienceSessionId = 0;
+  private decodedBuffers = new Map<string, AudioBuffer>();
+  private decodingKeys = new Set<string>();
   private currentIndoorBlend = 0.5;
   private settings: AudioSettings;
   private initialized = false;
@@ -90,6 +94,46 @@ export class BodycamAudioEngine {
     if (this.ctx && this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
     }
+    this.ensureDecodedSamples();
+  }
+
+  ensureDecodedSamples(): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const assets = AssetManager.get();
+    for (const [key, raw] of assets.sfxRaw.entries()) {
+      if (this.decodedBuffers.has(key) || this.decodingKeys.has(key)) continue;
+      this.decodingKeys.add(key);
+      const copy = raw.slice(0);
+      ctx
+        .decodeAudioData(copy)
+        .then((buf) => {
+          this.decodedBuffers.set(key, buf);
+        })
+        .catch(() => {
+          // Allow retry only if context was interrupted; otherwise keep fallback
+        });
+    }
+  }
+
+  getSample(key: string): AudioBuffer | null {
+    this.ensureDecodedSamples();
+    return this.decodedBuffers.get(key) ?? null;
+  }
+
+  pickSample(keys: string[]): AudioBuffer | null {
+    this.ensureDecodedSamples();
+    const avail: AudioBuffer[] = [];
+    for (const k of keys) {
+      const b = this.decodedBuffers.get(k);
+      if (b) avail.push(b);
+    }
+    if (avail.length === 0) return null;
+    return avail[Math.floor(Math.random() * avail.length)];
+  }
+
+  getDecodedCount(): number {
+    return this.decodedBuffers.size;
   }
 
   private init(): void {
@@ -254,8 +298,75 @@ export class BodycamAudioEngine {
     this.stopAmbience();
     if (!this.ctx || !this.noiseBuffer || !this.ambienceBus) return;
     const ctx = this.ctx;
+    const sessionId = ++this.ambienceSessionId;
 
-    // Layer 1: Deep atmospheric rumble / ventilation bed
+    const sampleKey =
+      mood === 'duskRain' ? 'amb_rain' :
+      mood === 'underground' ? 'amb_underground' :
+      'amb_overcast';
+
+    const startRealLoop = (buf: AudioBuffer) => {
+      if (sessionId !== this.ambienceSessionId || !this.ctx || !this.ambienceBus) return;
+      this.stopAmbienceNodesOnly();
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+      src.playbackRate.value = mood === 'menu' ? 0.85 : 1.0;
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value =
+        mood === 'duskRain' ? 5200 :
+        mood === 'underground' ? 420 :
+        mood === 'overcast' ? 950 :
+        520;
+
+      const gain = ctx.createGain();
+      const targetGain =
+        mood === 'duskRain' ? 0.48 :
+        mood === 'underground' ? 0.45 :
+        mood === 'overcast' ? 0.30 :
+        0.18;
+      gain.gain.setValueAtTime(0.001, ctx.currentTime);
+      gain.gain.linearRampToValueAtTime(targetGain, ctx.currentTime + 0.6);
+
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.ambienceBus);
+      src.start();
+
+      this.ambienceNodes = [src, filter, gain];
+      this.ambienceStops = [() => { try { src.stop(); } catch {} }];
+    };
+
+    const existing = this.getSample(sampleKey);
+    if (existing) {
+      startRealLoop(existing);
+      return;
+    }
+
+    // If raw bytes exist, decode this ambience track immediately and start it
+    const raw = AssetManager.get().sfxRaw.get(sampleKey);
+    if (raw) {
+      this.decodingKeys.add(sampleKey);
+      ctx
+        .decodeAudioData(raw.slice(0))
+        .then((buf) => {
+          this.decodedBuffers.set(sampleKey, buf);
+          startRealLoop(buf);
+        })
+        .catch(() => {
+          if (sessionId === this.ambienceSessionId) this.startProceduralAmbienceFallback(mood);
+        });
+      return;
+    }
+
+    this.startProceduralAmbienceFallback(mood);
+  }
+
+  private startProceduralAmbienceFallback(mood: 'overcast' | 'duskRain' | 'underground' | 'menu'): void {
+    if (!this.ctx || !this.noiseBuffer || !this.ambienceBus) return;
+    const ctx = this.ctx;
     const bedSrc = ctx.createBufferSource();
     bedSrc.buffer = this.noiseBuffer;
     bedSrc.loop = true;
@@ -263,72 +374,28 @@ export class BodycamAudioEngine {
     bedFilter.type = 'lowpass';
     bedFilter.frequency.value = mood === 'underground' ? 145 : mood === 'duskRain' ? 210 : 190;
     const bedGain = ctx.createGain();
-    bedGain.gain.value = mood === 'menu' ? 0.14 : mood === 'underground' ? 0.42 : 0.24;
+    bedGain.gain.value = mood === 'menu' ? 0.12 : mood === 'underground' ? 0.36 : 0.20;
     bedSrc.connect(bedFilter);
     bedFilter.connect(bedGain);
     bedGain.connect(this.ambienceBus);
     bedSrc.start();
 
-    // Layer 2: LFO-modulated wind gusts / rain patter / tunnel air draft
-    const airSrc = ctx.createBufferSource();
-    airSrc.buffer = this.noiseBuffer;
-    airSrc.loop = true;
-    const airFilter = ctx.createBiquadFilter();
-    airFilter.type = 'bandpass';
-    airFilter.frequency.value =
-      mood === 'duskRain' ? 2150 : mood === 'underground' ? 520 : mood === 'overcast' ? 420 : 320;
-    airFilter.Q.value = mood === 'duskRain' ? 0.55 : 1.1;
-    const airGain = ctx.createGain();
-    airGain.gain.value =
-      mood === 'duskRain' ? 0.28 : mood === 'underground' ? 0.14 : mood === 'overcast' ? 0.15 : 0.08;
-
-    const lfo = ctx.createOscillator();
-    lfo.type = 'sine';
-    lfo.frequency.value = mood === 'duskRain' ? 0.14 : 0.09;
-    const lfoDepth = ctx.createGain();
-    lfoDepth.gain.value = mood === 'duskRain' ? 380 : 160;
-    lfo.connect(lfoDepth);
-    lfoDepth.connect(airFilter.frequency);
-    lfo.start();
-
-    airSrc.connect(airFilter);
-    airFilter.connect(airGain);
-    airGain.connect(this.ambienceBus);
-    airSrc.start(0, 0.7);
-
-    this.ambienceNodes = [bedSrc, bedFilter, bedGain, airSrc, airFilter, airGain, lfo, lfoDepth];
-    this.ambienceStops = [
-      () => { try { bedSrc.stop(); } catch {} },
-      () => { try { airSrc.stop(); } catch {} },
-      () => { try { lfo.stop(); } catch {} },
-    ];
-
-    // Layer 3: Subtle fluorescent / HVAC 60Hz hum in underground quarantine
-    if (mood === 'underground') {
-      const hum = ctx.createOscillator();
-      hum.type = 'triangle';
-      hum.frequency.value = 60;
-      const humLp = ctx.createBiquadFilter();
-      humLp.type = 'lowpass';
-      humLp.frequency.value = 130;
-      const humG = ctx.createGain();
-      humG.gain.value = 0.06;
-      hum.connect(humLp);
-      humLp.connect(humG);
-      humG.connect(this.ambienceBus);
-      hum.start();
-      this.ambienceNodes.push(hum, humLp, humG);
-      this.ambienceStops.push(() => { try { hum.stop(); } catch {} });
-    }
+    this.ambienceNodes = [bedSrc, bedFilter, bedGain];
+    this.ambienceStops = [() => { try { bedSrc.stop(); } catch {} }];
   }
 
-  stopAmbience(): void {
+  private stopAmbienceNodesOnly(): void {
     for (const stop of this.ambienceStops) stop();
     for (const node of this.ambienceNodes) {
       try { node.disconnect(); } catch {}
     }
     this.ambienceStops = [];
     this.ambienceNodes = [];
+  }
+
+  stopAmbience(): void {
+    this.ambienceSessionId++;
+    this.stopAmbienceNodesOnly();
   }
 
   createSpatialPanner(pos?: { x: number; y: number; z: number }, refDist = 4, maxDist = 75): AudioNode {
