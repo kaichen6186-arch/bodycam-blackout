@@ -464,7 +464,9 @@ export class AssetManager {
     return clone;
   }
 
-  cloneCharacter(id: 'soldier' | 'soldier_mil' | 'soldier_tac' | 'zombie_hazmat'): LoadedCharacterAsset | null {
+  cloneCharacter(
+    id: 'soldier' | 'soldier_mil' | 'soldier_tac' | 'zombie_hazmat' | 'boss_butcher' | 'boss_patient0'
+  ): LoadedCharacterAsset | null {
     const src = this.characters.get(id);
     if (!src) return null;
     const scene = SkeletonUtils.clone(src.scene) as THREE.Group;

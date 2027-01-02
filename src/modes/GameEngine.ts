@@ -32,6 +32,7 @@ import { buildRangeMap } from '../world/maps/rangeMap';
 import { ViewmodelController } from '../weapons/ViewmodelController';
 import { BallisticsSystem } from '../weapons/BallisticsSystem';
 import { buildWeaponModel } from '../weapons/WeaponModelBuilder';
+import { prewarmBossModels } from '../entities/CharacterModelBuilder';
 import { PlayerController } from '../entities/PlayerController';
 import { BotAIController, BotEntity, TargetableEntity } from '../entities/BotAIController';
 import { ZombieAIController } from '../entities/ZombieAIController';
@@ -122,6 +123,7 @@ export class GameEngine {
   public armoryFocus = false;
   public hudModalOpen = false;
   public shopPaused = false;
+  private userDismissedFullscreen = false;
   private hadPointerLockInMatch = false;
 
   constructor(canvas: HTMLCanvasElement) {
@@ -157,6 +159,9 @@ export class GameEngine {
 
   private setupGlobalListeners(): void {
     window.addEventListener('resize', this.onResize);
+    document.addEventListener('fullscreenchange', this.onFullscreenChange);
+    window.addEventListener('keydown', this.onGlobalKeyDown);
+    window.addEventListener('pointerdown', this.onFirstUserGesture, { passive: true });
     bus.on('gunshotWorld', (ev) => {
       this.botAI.alertSound(ev.x, ev.y, ev.z, ev.team, ev.radius);
     });
@@ -169,6 +174,56 @@ export class GameEngine {
       }
     });
   }
+
+  private isFullscreen(): boolean {
+    return Boolean(document.fullscreenElement || (document as any).webkitFullscreenElement);
+  }
+
+  applyFullscreen(enable: boolean): void {
+    try {
+      if (enable) {
+        this.userDismissedFullscreen = false;
+        if (!this.isFullscreen()) {
+          const el = document.documentElement as any;
+          const req = el.requestFullscreen ?? el.webkitRequestFullscreen;
+          const p = req?.call(el);
+          if (p && typeof p.catch === 'function') p.catch(() => {});
+        }
+      } else {
+        this.userDismissedFullscreen = true;
+        if (this.isFullscreen()) {
+          const exit = document.exitFullscreen ?? (document as any).webkitExitFullscreen;
+          const p = exit?.call(document);
+          if (p && typeof p.catch === 'function') p.catch(() => {});
+        }
+      }
+    } catch {
+      // Browser may block fullscreen outside user gesture; gesture handler will retry cleanly
+    }
+  }
+
+  private onFirstUserGesture = (): void => {
+    if (this.settings.graphics.fullscreen && !this.userDismissedFullscreen && !this.isFullscreen()) {
+      this.applyFullscreen(true);
+    }
+  };
+
+  private onGlobalKeyDown = (e: KeyboardEvent): void => {
+    if (e.code === 'F11') {
+      e.preventDefault();
+      const next = !this.isFullscreen();
+      this.settings.graphics.fullscreen = next;
+      this.updateSettings(this.settings);
+      this.applyFullscreen(next);
+    }
+  };
+
+  private onFullscreenChange = (): void => {
+    if (!this.isFullscreen() && this.settings.graphics.fullscreen) {
+      this.userDismissedFullscreen = true;
+    }
+    this.onResize();
+  };
 
   private onResize = (): void => {
     const w = window.innerWidth;
@@ -695,7 +750,9 @@ export class GameEngine {
     this.botAI.setScene(this.worldScene);
     this.botAI.setDifficulty(config.difficulty);
     this.zombieAI.setScene(this.worldScene);
+    if (config.mode === 'zombies') prewarmBossModels();
     this.vm.reattachWorldRig(this.worldScene);
+    if (this.settings.graphics.fullscreen) this.applyFullscreen(true);
 
     // Dark maps auto-toggle flashlight ON so player can immediately see dramatically!
     this.vm.flashlightOn = config.map === 'quarantine' || isBlackout;
@@ -1745,6 +1802,9 @@ export class GameEngine {
   dispose(): void {
     cancelAnimationFrame(this.rafId);
     window.removeEventListener('resize', this.onResize);
+    document.removeEventListener('fullscreenchange', this.onFullscreenChange);
+    window.removeEventListener('keydown', this.onGlobalKeyDown);
+    window.removeEventListener('pointerdown', this.onFirstUserGesture);
     this.input.dispose();
     this.audio.stopAmbience();
     this.pipeline.dispose();

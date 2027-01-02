@@ -115,8 +115,8 @@ export function buildPripyatMap(
     });
   }
 
-  // Skybridge with engineered steel underside truss & vertical corner support columns!
-  b.addFloor(0, 3.6, 0, 20, 4.0, textures.rustedSteel, 'metal', 2.4, 0.28);
+  // Skybridge with engineered steel underside truss & vertical corner support columns (+0.015 avoids edge z-fighting!)
+  b.addFloor(0, 3.615, 0, 20, 4.0, textures.rustedSteel, 'metal', 2.4, 0.28);
   b.addBox(0, 4.15, -1.9, 20, 0.95, 0.16, upperWallTex, 'concrete', { tileSize: 7.0, color: 0x464e58 });
   b.addBox(0, 4.15, 1.9, 20, 0.95, 0.16, upperWallTex, 'concrete', { tileSize: 7.0, color: 0x464e58 });
   for (const bz of [-1.85, 1.85]) {

@@ -120,7 +120,9 @@
     "Barrel_02": "assets/models/props/Barrel_02.glb",
     "shrub_02": "assets/models/props/shrub_02/shrub_02_1k.gltf",
     "boulder_01": "assets/models/props/boulder_01/boulder_01_1k.gltf",
-    "old_gas_mask": "assets/models/props/old_gas_mask/old_gas_mask_1k.gltf"
+    "old_gas_mask": "assets/models/props/old_gas_mask/old_gas_mask_1k.gltf",
+    "frag_grenade": "assets/models/props/frag_grenade.glb",
+    "flashbang": "assets/models/props/flashbang.glb"
   },
   "weapons": {
     "bolt_action_rifle_7_62": "assets/models/weapons/bolt_action_rifle_7_62/bolt_action_rifle_7_62_1k.gltf",
@@ -143,7 +145,9 @@
     "soldier": "assets/models/characters/soldier.glb",
     "zombie_hazmat": "assets/models/characters/zombie_hazmat.glb",
     "soldier_mil": "assets/models/characters/soldier_mil.glb",
-    "soldier_tac": "assets/models/characters/soldier_tac.glb"
+    "soldier_tac": "assets/models/characters/soldier_tac.glb",
+    "boss_butcher": "assets/models/characters/boss_butcher.glb",
+    "boss_patient0": "assets/models/characters/boss_patient0.glb"
   },
   "sfx": {
     "rifle_ak47": "assets/sfx/rifle_ak47.wav",

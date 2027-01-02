@@ -5,6 +5,8 @@ import { SoundBank } from '../audio/SoundBank';
 import { GoreLevel } from '../types/settings';
 import { ExplosiveBarrel, SteelTarget } from '../world/MapBuilder';
 import { HitZone, SurfaceMaterial } from '../types/game';
+import { AssetManager } from '../assets/AssetManager';
+import { unifyObjectMaterials } from '../graphics/MaterialUnify';
 
 interface Tracer {
   line: THREE.Mesh;
@@ -34,8 +36,9 @@ interface ParticlePuff {
 }
 
 interface GrenadeObj {
-  mesh: THREE.Mesh;
+  mesh: THREE.Object3D;
   vel: THREE.Vector3;
+  angVel: THREE.Vector3;
   fuse: number;
   type: 'frag' | 'flash';
   bounced: boolean;
@@ -646,12 +649,32 @@ export class BallisticsSystem {
   }
 
   throwGrenade(origin: THREE.Vector3, dir: THREE.Vector3, type: 'frag' | 'flash'): void {
-    const mesh = new THREE.Mesh(this.grenadeGeo, type === 'frag' ? this.fragMat : this.flashMat);
-    mesh.position.copy(origin).addScaledVector(dir, 0.5);
-    this.scene.add(mesh);
+    const wrapper = new THREE.Group();
+    const glb = AssetManager.get().cloneProp(type === 'frag' ? 'frag_grenade' : 'flashbang');
+    if (glb) {
+      glb.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(glb);
+      const sz = new THREE.Vector3();
+      box.getSize(sz);
+      const targetH = type === 'frag' ? 0.13 : 0.15;
+      if (sz.y > 0.001) glb.scale.multiplyScalar(targetH / sz.y);
+      glb.updateMatrixWorld(true);
+      const b2 = new THREE.Box3().setFromObject(glb);
+      const center = new THREE.Vector3();
+      b2.getCenter(center);
+      glb.position.sub(center);
+      unifyObjectMaterials(glb, 'prop');
+      wrapper.add(glb);
+    } else {
+      const fallback = new THREE.Mesh(this.grenadeGeo, type === 'frag' ? this.fragMat : this.flashMat);
+      wrapper.add(fallback);
+    }
+    wrapper.position.copy(origin).addScaledVector(dir, 0.5);
+    this.scene.add(wrapper);
     this.grenades.push({
-      mesh,
+      mesh: wrapper,
       vel: dir.clone().multiplyScalar(14.5).add(new THREE.Vector3(0, 3.6, 0)),
+      angVel: new THREE.Vector3(8.5 + Math.random() * 5, (Math.random() - 0.5) * 6, 4.5 + Math.random() * 4),
       fuse: type === 'frag' ? 2.4 : 1.5,
       type,
       bounced: false,
@@ -812,12 +835,16 @@ export class BallisticsSystem {
       const g = this.grenades[i];
       g.fuse -= dt;
       g.vel.y -= 18 * dt;
+      g.mesh.rotation.x += g.angVel.x * dt;
+      g.mesh.rotation.y += g.angVel.y * dt;
+      g.mesh.rotation.z += g.angVel.z * dt;
       const step = g.vel.clone().multiplyScalar(dt);
       const dist = step.length();
       if (dist > 0.001) {
         const hit = physics.raycastWorld(g.mesh.position, step.clone().normalize(), dist + 0.08);
         if (hit) {
           g.vel.reflect(hit.normal).multiplyScalar(0.45);
+          g.angVel.multiplyScalar(0.55);
           g.mesh.position.copy(hit.point).addScaledVector(hit.normal, 0.07);
           if (!g.bounced) {
             g.bounced = true;

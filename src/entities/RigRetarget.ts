@@ -16,9 +16,19 @@ const LOWER_BODY = new Set([
   'RightUpLeg', 'RightLeg', 'RightFoot', 'RightToeBase',
 ]);
 
+const MIXAMO_BONE_KEYS = new Set([
+  'Hips', 'Spine', 'Spine1', 'Spine2', 'Neck', 'Head',
+  'LeftShoulder', 'LeftArm', 'LeftForeArm', 'LeftHand',
+  'RightShoulder', 'RightArm', 'RightForeArm', 'RightHand',
+  'LeftUpLeg', 'LeftLeg', 'LeftFoot', 'LeftToeBase',
+  'RightUpLeg', 'RightLeg', 'RightFoot', 'RightToeBase',
+]);
+
 export function mixamoKey(name: string): string | null {
   const m = /^mixamorig:?([A-Za-z0-9]+?)(?:_\d+)?$/.exec(name || '');
-  return m ? m[1] : null;
+  if (m) return m[1];
+  const bare = (name || '').replace(/_\d+$/, '');
+  return MIXAMO_BONE_KEYS.has(bare) ? bare : null;
 }
 
 export function isLowerBodyKey(key: string): boolean {

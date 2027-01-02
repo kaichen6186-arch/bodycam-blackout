@@ -35,12 +35,16 @@ export function buildMillworksMap(
     { minX: -18, maxX: 18, minY: 0, maxY: 8.5, minZ: -22, maxZ: 8 },
   ]);
 
-  // Cracked overcast 2K asphalt yard + grimy interior concrete slab + sealed rear yard (consistent y=0!)
+  // Strictly disjoint non-overlapping ground slabs at y=0 (ZERO coplanar z-fighting!)
+  // Factory interior: x ∈ [-18, +18], z ∈ [-22, +8]
   b.addFloor(0, 0, -7, 36, 30, wallDark, 'concrete', 5.0, 0.5, false, 0x9c9e9a);
-  b.addFloor(0, 0, 18.5, 70, 22, asphaltTex, 'asphalt', 4.6, 0.4, false, 0x9aa0a6);
-  b.addFloor(0, 0, -25.5, 38, 8, groundTex, 'concrete', 5.2, 0.5, false, 0x8d8e8a);
-  b.addFloor(-26.5, 0, -6, 17, 46, groundTex, 'concrete', 5.2, 0.4, false, 0x8d8e8a);
-  b.addFloor(26.5, 0, -6, 17, 46, groundTex, 'concrete', 5.2, 0.4, false, 0x8d8e8a);
+  // Front wet asphalt courtyard: x ∈ [-35, +35], z ∈ [+8, +29]
+  b.addFloor(0, 0, 18.5, 70, 21, asphaltTex, 'asphalt', 4.6, 0.4, false, 0x9aa0a6);
+  // Rear service alley: x ∈ [-18, +18], z ∈ [-29, -22]
+  b.addFloor(0, 0, -25.5, 36, 7, groundTex, 'concrete', 5.2, 0.5, false, 0x8d8e8a);
+  // West & East perimeter alleys: x ∈ [-35, -18] & [+18, +35], z ∈ [-29, +8]
+  b.addFloor(-26.5, 0, -10.5, 17, 37, groundTex, 'concrete', 5.2, 0.4, false, 0x8d8e8a);
+  b.addFloor(26.5, 0, -10.5, 17, 37, groundTex, 'concrete', 5.2, 0.4, false, 0x8d8e8a);
 
   // Outer perimeter compound walls with buttress pilasters & coping caps (never flat dark slabs!)
   b.addBox(0, 2.9, -29, 70, 5.8, 0.7, wallConc, 'concrete', { tileSize: 5.5, color: 0xa2a6aa });
@@ -165,9 +169,10 @@ export function buildMillworksMap(
       b.addBox(px, 4.1, pz, 0.9, 8.2, 0.9, wallDark, 'concrete', { tileSize: 4.5 });
     }
   }
+  // Disjoint second-floor steel catwalks (back z ∈ [-20.75, -16.25], sides z ∈ [-16.25, +3.0])
   b.addFloor(0, 3.8, -18.5, 34, 4.5, metalWalk, 'metal', 2.4, 0.25);
-  b.addFloor(-14.5, 3.8, -7, 5.0, 20, metalWalk, 'metal', 2.4, 0.25);
-  b.addFloor(14.5, 3.8, -7, 5.0, 20, metalWalk, 'metal', 2.4, 0.25);
+  b.addFloor(-14.5, 3.8, -6.625, 5.0, 19.25, metalWalk, 'metal', 2.4, 0.25);
+  b.addFloor(14.5, 3.8, -6.625, 5.0, 19.25, metalWalk, 'metal', 2.4, 0.25);
   // Matte dark steel mezzanine fascia trim (kills underside moiré) & safety handrails!
   const railMat = new THREE.MeshStandardMaterial({ color: 0x262a2e, metalness: 0.45, roughness: 0.88 });
   for (const s of [-1, 1]) {

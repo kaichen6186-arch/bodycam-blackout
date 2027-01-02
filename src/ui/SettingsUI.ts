@@ -75,6 +75,7 @@ export class SettingsUI {
       ` : '';
       bodyHtml = `
         ${hwBanner}
+        ${toggleRow('set-fullscreen', 'Fullscreen Mode', 'Run immersion-first fullscreen during gameplay (F11 or Esc to exit).', s.graphics.fullscreen)}
         ${selectRow('set-preset', 'Quality Preset', 'Auto-selected from your specs on first launch. Adjust anytime.', [
           ['low', 'LOW (FAST 60+ FPS)'], ['medium', 'MEDIUM'], ['high', 'HIGH'], ['ultra', 'ULTRA'], ['max', 'MAX (PHOTOREAL)'], ['custom', 'CUSTOM']
         ], s.graphics.preset)}
@@ -290,6 +291,10 @@ export class SettingsUI {
         engine.updateSettings(applyQualityPreset(engine.settings, v));
         this.render(container, engine, this.onClose);
       }
+    });
+    bindToggle('set-fullscreen', (st) => st.graphics.fullscreen, (st, v) => {
+      st.graphics.fullscreen = v;
+      engine.applyFullscreen(v);
     });
     bindSlider('set-res', (v) => `${Math.round(v * 100)}%`, (st, v) => { st.graphics.resolutionScale = v; st.graphics.preset = 'custom'; });
     bindSelect('set-shadow', (st, v) => { st.graphics.shadowQuality = v as any; st.graphics.preset = 'custom'; });

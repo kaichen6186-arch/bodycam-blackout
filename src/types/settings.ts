@@ -85,6 +85,7 @@ export interface GraphicsSettings {
   decalLimit: number; // 20 - 250
   fov: number; // 70 - 120
   telemetry: TelemetryMode;
+  fullscreen: boolean;
 }
 
 export interface BodycamSettings {
@@ -197,6 +198,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
     decalLimit: 250,
     fov: 104,
     telemetry: 'off',
+    fullscreen: true,
   },
   bodycam: {
     distortion: 0.28,
