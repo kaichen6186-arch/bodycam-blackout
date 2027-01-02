@@ -246,42 +246,18 @@ export class ViewmodelController {
     this.swayRot.impulse(dPitch * 2.2 * settings.bodycam.weaponSway, dYaw * 2.2 * settings.bodycam.weaponSway, dYaw * 1.8 * settings.bodycam.weaponSway);
     this.swayPos.impulse(dYaw * 0.35 * settings.bodycam.weaponSway, -dPitch * 0.35 * settings.bodycam.weaponSway, 0);
 
-    // Subtle Free-Aim lead (keeps laser & barrel tightly aligned with camera center!)
-    const maxDeadzone = settings.bodycam.freeAimDeadzone * (isAds ? 0.025 : 0.045);
-    if (maxDeadzone < 0.004) {
+    // Subtle visual weapon lead without ever creating a camera-turn deadzone stutter!
+    const maxDeadzone = settings.bodycam.freeAimDeadzone * (isAds ? 0.022 : 0.042);
+    if (maxDeadzone >= 0.004) {
+      this.freeAimX = clamp(this.freeAimX + dYaw * 0.14, -maxDeadzone, maxDeadzone);
+      this.freeAimY = clamp(this.freeAimY + dPitch * 0.14, -maxDeadzone * 0.72, maxDeadzone * 0.72);
+    } else {
       this.freeAimX = 0;
       this.freeAimY = 0;
-      return { turnYaw: dYaw, turnPitch: dPitch };
     }
 
-    let turnYaw = 0;
-    let turnPitch = 0;
-
-    // Camera turning is always primary & immediate so hip-fire aim never lags or drifts off-axis!
-    const directShare = isAds ? 0.96 : 0.90;
-    turnYaw += dYaw * directShare;
-    turnPitch += dPitch * directShare;
-
-    this.freeAimX += dYaw * (1 - directShare);
-    this.freeAimY += dPitch * (1 - directShare);
-
-    if (this.freeAimX > maxDeadzone) {
-      turnYaw += this.freeAimX - maxDeadzone;
-      this.freeAimX = maxDeadzone;
-    } else if (this.freeAimX < -maxDeadzone) {
-      turnYaw += this.freeAimX + maxDeadzone;
-      this.freeAimX = -maxDeadzone;
-    }
-    const maxY = maxDeadzone * 0.72;
-    if (this.freeAimY > maxY) {
-      turnPitch += this.freeAimY - maxY;
-      this.freeAimY = maxY;
-    } else if (this.freeAimY < -maxY) {
-      turnPitch += this.freeAimY + maxY;
-      this.freeAimY = -maxY;
-    }
-
-    return { turnYaw, turnPitch };
+    // 100% linear, consistent camera turn — eliminates deadzone-edge turn speed jumps!
+    return { turnYaw: dYaw, turnPitch: dPitch };
   }
 
   triggerFireRecoil(stats: ComputedWeaponStats, def: WeaponDefinition): void {
@@ -360,13 +336,16 @@ export class ViewmodelController {
     // Swap dip recovery
     this.swapDip = damp(this.swapDip, 0, 10, dt);
 
-    // Smooth camera FOV zoom when ADSing!
+    // Smooth camera FOV zoom when ADSing (only rebuild projection matrix when FOV changes!)
     const baseFov = settings.graphics.fov;
     const zoom = this.activeStats.zoom;
     this.currentZoom = zoom;
     const targetFov = baseFov / (1 + (zoom - 1) * this.adsAmount);
-    worldCamera.fov = damp(worldCamera.fov, targetFov, Math.max(16, adsLambda * 1.15), dt);
-    worldCamera.updateProjectionMatrix();
+    const nextFov = damp(worldCamera.fov, targetFov, Math.max(16, adsLambda * 1.15), dt);
+    if (Math.abs(nextFov - worldCamera.fov) > 0.0005) {
+      worldCamera.fov = nextFov;
+      worldCamera.updateProjectionMatrix();
+    }
 
     // Always smoothly recenter free-aim inertia in both hip-fire and ADS so laser/aim never drift!
     this.freeAimX = damp(this.freeAimX, 0, state.isAds ? 18 : 11, dt);

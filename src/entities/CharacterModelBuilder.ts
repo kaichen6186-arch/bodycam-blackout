@@ -530,22 +530,26 @@ export function animateCharacter(
     const ease = dropT * dropT * (3 - 2 * dropT);
     const sideSign = (c.deathVariant ?? 0) % 2 === 0 ? 1 : -1;
 
-    if (c.isRigged && c.mixer && (c.actions?.death || c.actions?.downed)) {
+    if (c.isRigged && c.mixer && c.actions?.death) {
       if (!c.deathPlayed) {
         c.deathPlayed = true;
-        const deathAct =
-          (c.deathVariant ?? 0) % 2 === 1 && c.actions.downed
-            ? c.actions.downed
-            : (c.actions.death ?? c.actions.downed);
-        if (deathAct) {
-          deathAct.timeScale = 1.15;
-          transitionAction(c, deathAct, 0.12);
-        }
+        // Stop all active locomotion/hit/attack clips cleanly so none hold upright weight!
+        c.mixer.stopAllAction();
+        const deathAct = c.actions.death;
+        deathAct.reset();
+        deathAct.setLoop(THREE.LoopOnce, 1);
+        deathAct.clampWhenFinished = true;
+        deathAct.setEffectiveWeight(1.0);
+        // Fast decisive collapse to floor (~0.7s) — never uses the static kneeling `downed` pose!
+        deathAct.timeScale = isZombie ? 1.48 : 1.35;
+        deathAct.play();
+        c.currentAction = deathAct;
       }
       c.mixer.update(dt);
-      // Realistic gravity drop-to-ground so fallen corpses rest flat ON the floor (not floating!)
-      const dropTarget = c.deathDropY ?? 0.78;
+      c.bodyPivot.rotation.x = 0;
+      const dropTarget = c.deathDropY ?? 0;
       c.bodyPivot.position.y = -ease * dropTarget;
+      c.bodyPivot.rotation.y = sideSign * 0.28 * ease;
       c.bodyPivot.rotation.z = sideSign * 0.12 * ease;
       // Drop operator's rifle beside the body under gravity instead of vanishing it
       if (c.rifleMount && c.baseRiflePos) {
@@ -569,6 +573,7 @@ export function animateCharacter(
 
   c.deathPlayed = false;
   c.bodyPivot.rotation.x = 0;
+  c.bodyPivot.rotation.y = 0;
   c.bodyPivot.rotation.z = 0;
   c.bodyPivot.position.y = 0;
   if (c.rifleMount && c.baseRiflePos) {

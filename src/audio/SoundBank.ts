@@ -292,10 +292,10 @@ export class SoundBank {
     } else if (material === 'flesh') {
       if (
         this.playSample(['impact_flesh_1', 'impact_flesh_2'], out, {
-          gain: 0.56,
-          rateMin: 0.82,
-          rateMax: 1.12,
-          lowpass: 2400,
+          gain: 0.52,
+          rateMin: 0.78,
+          rateMax: 0.96,
+          lowpass: 1350,
         })
       ) {
         return;
@@ -337,39 +337,37 @@ export class SoundBank {
   playHitmarker(headshot: boolean, kill: boolean): void {
     if (!this.audio.uiBus) return;
     if (headshot) {
-      // Crisp real CC0 metallic/bone crunch on headshot
-      const ok = this.playSample('impact_metal_1', this.audio.uiBus, {
-        gain: 0.42,
-        rateMin: 1.45,
-        rateMax: 1.65,
-        highpass: 900,
+      // Crisp low-mid helmet/bone crunch (no high-pitched metallic screech)
+      const ok = this.playSample('impact_concrete_1', this.audio.uiBus, {
+        gain: 0.34,
+        rateMin: 0.92,
+        rateMax: 1.04,
+        lowpass: 1950,
       });
       this.playSample('impact_flesh_1', this.audio.uiBus, {
-        gain: 0.34,
-        rateMin: 1.15,
-        rateMax: 1.35,
+        gain: 0.28,
+        rateMin: 0.85,
+        rateMax: 0.98,
+        lowpass: 1350,
       });
       if (ok) return;
     } else if (kill) {
-      const ok = this.playSample('ui_click', this.audio.uiBus, {
-        gain: 0.34,
-        rateMin: 1.35,
-        rateMax: 1.45,
-      });
-      this.playSample('impact_flesh_2', this.audio.uiBus, {
+      // Deep grounded kill-confirm thud
+      const ok = this.playSample('melee_hit_flesh_1', this.audio.uiBus, {
         gain: 0.28,
-        rateMin: 0.9,
-        rateMax: 1.05,
-        delay: 0.03,
+        rateMin: 0.82,
+        rateMax: 0.94,
+        lowpass: 1250,
       });
       if (ok) return;
     } else {
+      // Subtle muted low-mid tactical hit tick (warm, never high-pitched!)
       if (
-        this.playSample('ui_hover', this.audio.uiBus, {
-          gain: 0.32,
-          rateMin: 1.45,
-          rateMax: 1.65,
-          highpass: 800,
+        this.playSample('impact_wood_1', this.audio.uiBus, {
+          gain: 0.22,
+          rateMin: 0.86,
+          rateMax: 0.96,
+          lowpass: 1500,
         })
       ) {
         return;
@@ -382,9 +380,9 @@ export class SoundBank {
     const osc = ctx.createOscillator();
     const g = ctx.createGain();
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(headshot ? 1600 : 1200, now);
-    osc.frequency.exponentialRampToValueAtTime(600, now + 0.045);
-    g.gain.setValueAtTime(0.16, now);
+    osc.frequency.setValueAtTime(headshot ? 680 : 480, now);
+    osc.frequency.exponentialRampToValueAtTime(220, now + 0.045);
+    g.gain.setValueAtTime(0.14, now);
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
     osc.connect(g);
     g.connect(this.audio.uiBus);
@@ -646,12 +644,12 @@ export class SoundBank {
     if (!this.ctx || !this.audio.sfxBus) return;
     const out = this.audio.createSpatialPanner(pos, type === 'boss' ? 7 : 4.2, type === 'boss' ? 85 : 58);
 
-    const cfg: Record<typeof type, { keys: string[]; gain: number; rateMin: number; rateMax: number }> = {
-      groan:  { keys: ['zombie_groan_1', 'zombie_groan_2', 'zombie_groan_3', 'zombie_groan_4'], gain: 0.56, rateMin: 0.88, rateMax: 1.08 },
-      attack: { keys: ['zombie_attack_1', 'zombie_attack_2', 'zombie_attack_3'],                 gain: 0.72, rateMin: 0.92, rateMax: 1.12 },
-      death:  { keys: ['zombie_death_1', 'zombie_death_2', 'zombie_death_3'],                    gain: 0.68, rateMin: 0.86, rateMax: 1.04 },
-      hit:    { keys: ['zombie_hit_1', 'zombie_hit_2', 'zombie_hit_3'],                          gain: 0.54, rateMin: 0.88, rateMax: 1.10 },
-      boss:   { keys: ['zombie_boss_1', 'zombie_boss_2', 'zombie_boss_3'],                       gain: 0.95, rateMin: 0.74, rateMax: 0.88 },
+    const cfg: Record<typeof type, { keys: string[]; gain: number; rateMin: number; rateMax: number; lowpass?: number }> = {
+      groan:  { keys: ['zombie_groan_1', 'zombie_groan_2', 'zombie_groan_3', 'zombie_groan_4'], gain: 0.56, rateMin: 0.86, rateMax: 1.04, lowpass: 2400 },
+      attack: { keys: ['zombie_attack_1', 'zombie_attack_2', 'zombie_attack_3'],                 gain: 0.72, rateMin: 0.90, rateMax: 1.08, lowpass: 2800 },
+      death:  { keys: ['zombie_death_1', 'zombie_death_2', 'zombie_death_3'],                    gain: 0.68, rateMin: 0.84, rateMax: 1.02, lowpass: 2300 },
+      hit:    { keys: ['zombie_hit_1', 'zombie_hit_2', 'zombie_hit_3'],                          gain: 0.50, rateMin: 0.80, rateMax: 0.96, lowpass: 1900 },
+      boss:   { keys: ['zombie_boss_1', 'zombie_boss_2', 'zombie_boss_3'],                       gain: 0.95, rateMin: 0.72, rateMax: 0.86, lowpass: 1800 },
     };
 
     const c = cfg[type];
@@ -659,6 +657,7 @@ export class SoundBank {
       gain: c.gain,
       rateMin: c.rateMin,
       rateMax: c.rateMax,
+      lowpass: c.lowpass,
       reverb: type === 'boss' || type === 'attack',
     });
 

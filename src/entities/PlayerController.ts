@@ -16,6 +16,8 @@ export class PlayerController {
   public readonly vel = new THREE.Vector3();
   public yaw = 0;
   public pitch = 0;
+  private targetYaw = 0;
+  private targetPitch = 0;
   public onGround = true;
   public alive = true;
   public deathTimer = 0;
@@ -130,9 +132,12 @@ export class PlayerController {
     this.feetPos.copy(spawnPos);
     this.smoothFeetY = spawnPos.y;
     this.fireSprintBlockTimer = 0;
+    this.meleeCooldown = 0;
     this.vel.set(0, 0, 0);
     this.yaw = lookYaw;
     this.pitch = 0;
+    this.targetYaw = lookYaw;
+    this.targetPitch = 0;
     this.hp = this.maxHp;
     this.armor = this.hasPerk('trauma_plates') ? 50 : 0;
     this.stamina = 100;
@@ -260,14 +265,18 @@ export class PlayerController {
       this.hp = Math.max(18, this.hp - dt * 1.4);
     }
 
-    // Mouse look routed through ViewmodelController for Free-Aim Deadzone!
+    // Mouse look routed through ViewmodelController + ultra-snappy micro-jitter smoothing
+    // (smooths 0/2-event rAF-vs-mouse-polling judder on macOS without adding noticeable input lag!)
     const mouse = input.consumeMouseDelta();
     this.isAds = input.isHeld('ads');
     const look = vm.applyMouseInput(mouse.x, mouse.y, this.settings, this.isAds);
-    this.yaw += look.turnYaw;
-    this.pitch = clamp(this.pitch + look.turnPitch, -Math.PI * 0.46, Math.PI * 0.46);
-    this.lastTurnVelX = damp(this.lastTurnVelX, clamp(mouse.x * 0.015, -1, 1), 16, dt);
-    this.lastTurnVelY = damp(this.lastTurnVelY, clamp(mouse.y * 0.015, -1, 1), 16, dt);
+    this.targetYaw += look.turnYaw;
+    this.targetPitch = clamp(this.targetPitch + look.turnPitch, -Math.PI * 0.46, Math.PI * 0.46);
+    this.yaw = damp(this.yaw, this.targetYaw, 62, dt);
+    this.pitch = damp(this.pitch, this.targetPitch, 62, dt);
+    const frameNorm = 1 / Math.max(0.5, dt * 60);
+    this.lastTurnVelX = damp(this.lastTurnVelX, clamp(mouse.x * 0.014 * frameNorm, -1, 1), 16, dt);
+    this.lastTurnVelY = damp(this.lastTurnVelY, clamp(mouse.y * 0.014 * frameNorm, -1, 1), 16, dt);
 
     // Movement input
     let ix = 0, iz = 0;
@@ -518,8 +527,10 @@ export class PlayerController {
         const ray = vm.getBarrelRay(camera);
         callbacks.onFireShot(def, stats, ray.origin, ray.dir);
         vm.triggerFireRecoil(stats, def);
-        this.pitch = clamp(this.pitch + stats.recoilPitch * (this.isAds ? 0.72 : 1.05), -Math.PI * 0.46, Math.PI * 0.46);
-        this.yaw += (Math.random() - 0.5) * stats.recoilYaw * (this.isAds ? 0.65 : 1.10);
+        this.targetPitch = clamp(this.targetPitch + stats.recoilPitch * (this.isAds ? 0.72 : 1.05), -Math.PI * 0.46, Math.PI * 0.46);
+        this.targetYaw += (Math.random() - 0.5) * stats.recoilYaw * (this.isAds ? 0.65 : 1.10);
+        this.pitch = this.targetPitch;
+        this.yaw = this.targetYaw;
         this.recoilRoll = clamp(this.recoilRoll + (Math.random() - 0.5) * stats.recoilKickBack * 1.4, -0.14, 0.14);
         sound.playGunshot(def.caliber, stats.suppressed, undefined, true, stats.soundMult);
         if (def.pumpAction) setTimeout(() => sound.playReloadStage('pump'), 210);

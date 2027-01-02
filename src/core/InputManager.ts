@@ -24,6 +24,9 @@ export class InputManager {
   private fallbackLookActive = false;
   private lastPointerX = 0;
   private lastPointerY = 0;
+  // PointerLock spike guard (macOS/Chrome fires warp spikes on lock entry & occasional outliers)
+  private lockWarmupEvents = 0;
+  private recentMouseMag = 6;
 
   constructor(canvas: HTMLCanvasElement, settings: GameSettings) {
     this.canvas = canvas;
@@ -56,10 +59,21 @@ export class InputManager {
   requestPointerLock(): void {
     try {
       if (document.pointerLockElement !== this.canvas) {
-        const p = this.canvas.requestPointerLock?.() as unknown as Promise<void> | undefined;
+        let p: Promise<void> | undefined;
+        try {
+          // Request raw OS mouse input without browser/OS warp acceleration when supported
+          p = (this.canvas.requestPointerLock as any)?.({ unadjustedMovement: true });
+        } catch {
+          p = this.canvas.requestPointerLock?.() as unknown as Promise<void> | undefined;
+        }
         if (p && typeof p.catch === 'function') {
           p.catch(() => {
-            // fallback look works cleanly if browser blocks lock
+            try {
+              const p2 = this.canvas.requestPointerLock?.() as unknown as Promise<void> | undefined;
+              if (p2 && typeof p2.catch === 'function') p2.catch(() => {});
+            } catch {
+              // fallback look works cleanly if browser blocks lock
+            }
           });
         }
       }
@@ -182,11 +196,22 @@ export class InputManager {
   private onMouseMove = (e: MouseEvent): void => {
     if (!this.active) return;
     if (this.pointerLocked) {
-      // Guard against browser spike bug on pointerlock entry
-      const dx = Math.abs(e.movementX) > 250 ? 0 : e.movementX;
-      const dy = Math.abs(e.movementY) > 250 ? 0 : e.movementY;
-      this.mouseDeltaX += dx;
-      this.mouseDeltaY += dy;
+      // Ignore the first 2 events right after entering PointerLock (macOS/Chrome cursor warp spike)
+      if (this.lockWarmupEvents > 0) {
+        this.lockWarmupEvents--;
+        return;
+      }
+      const rawX = e.movementX;
+      const rawY = e.movementY;
+      const mag = Math.hypot(rawX, rawY);
+      // Reject true browser PointerLock teleport anomalies while preserving fast intentional flicks
+      const outlierLimit = Math.max(170, this.recentMouseMag * 7.5 + 110);
+      if (mag > 420 || (mag > outlierLimit && mag > 220)) {
+        return;
+      }
+      this.recentMouseMag = this.recentMouseMag * 0.82 + Math.min(mag, 85) * 0.18;
+      this.mouseDeltaX += rawX;
+      this.mouseDeltaY += rawY;
     } else if (this.fallbackLookActive) {
       this.mouseDeltaX += e.clientX - this.lastPointerX;
       this.mouseDeltaY += e.clientY - this.lastPointerY;
@@ -213,6 +238,12 @@ export class InputManager {
 
   private onPointerLockChange = (): void => {
     this.pointerLocked = document.pointerLockElement === this.canvas;
+    if (this.pointerLocked) {
+      this.lockWarmupEvents = 2;
+      this.mouseDeltaX = 0;
+      this.mouseDeltaY = 0;
+      this.recentMouseMag = 6;
+    }
     bus.emit('pointerLockChanged', this.pointerLocked);
   };
 
