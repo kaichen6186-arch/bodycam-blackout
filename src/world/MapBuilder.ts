@@ -263,15 +263,25 @@ export class MapBuilder {
     const hyp = Math.hypot(length, dy);
     const angle = Math.atan2(dy, length);
     const thickness = 0.24;
+    const isMetal = surface === 'metal';
 
-    const mat = surface === 'metal'
-      ? new THREE.MeshStandardMaterial({ color: 0x3b4046, metalness: 0.45, roughness: 0.78 })
-      : this.getMat(set, 1.5, hyp / 3.0, 0.08, 0.90);
+    // Real PBR-textured ramp deck (normal/roughness/AO — never a flat untextured grey slab!)
+    const deckMat = this.getMat(
+      set,
+      Math.max(1.2, width / 1.8),
+      Math.max(2.0, hyp / 2.2),
+      isMetal ? 0.42 : 0.08,
+      isMetal ? 0.68 : 0.90,
+      isMetal ? 0x8e959c : 0xa4a6a8
+    );
+    applyMaterialUnify(deckMat, 'level');
+
     const geo = axis === 'x'
       ? new THREE.BoxGeometry(hyp, thickness, width)
       : new THREE.BoxGeometry(width, thickness, hyp);
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.position.set(cx, (yStart + yEnd) / 2 - thickness / 2, cz);
+    const mesh = new THREE.Mesh(geo, deckMat);
+    const midY = (yStart + yEnd) / 2;
+    mesh.position.set(cx, midY - thickness / 2, cz);
     if (axis === 'x') mesh.rotation.z = angle;
     else mesh.rotation.x = -angle;
     mesh.castShadow = true;
@@ -290,23 +300,142 @@ export class MapBuilder {
       material: surface,
     });
 
-    // Side guardrails
-    const railMat = new THREE.MeshStandardMaterial({ color: 0x3b4044, metalness: 0.82, roughness: 0.45 });
+    // Weathered industrial steel materials for stringers, tread ribs, posts & handrails
+    const steelMat = this.getMat(this.textures.rustedSteel, 0.5, Math.max(1.5, hyp / 2.2), 0.55, 0.66, 0x62686e);
+    applyMaterialUnify(steelMat, 'level');
+    const railMat = this.getMat(this.textures.rustedSteel, 0.3, Math.max(1.5, hyp / 2.5), 0.62, 0.58, 0x484e54);
+    applyMaterialUnify(railMat, 'level');
+    const trimMat = new THREE.MeshStandardMaterial({ color: 0x9b792a, metalness: 0.25, roughness: 0.72 });
+
+    // 1. Structural steel side stringer beams + yellow industrial edge warning strip
     for (const side of [-1, 1]) {
-      const rGeo = axis === 'x'
-        ? new THREE.BoxGeometry(hyp, 0.08, 0.08)
-        : new THREE.BoxGeometry(0.08, 0.08, hyp);
-      const rail = new THREE.Mesh(rGeo, railMat);
+      const sOff = side * (width / 2 + 0.04);
+      const stringerGeo = axis === 'x'
+        ? new THREE.BoxGeometry(hyp + 0.08, 0.34, 0.12)
+        : new THREE.BoxGeometry(0.12, 0.34, hyp + 0.08);
+      const stringer = new THREE.Mesh(stringerGeo, steelMat);
       if (axis === 'x') {
-        rail.position.set(cx, (yStart + yEnd) / 2 + 0.92, cz + side * (width / 2 - 0.05));
-        rail.rotation.z = angle;
+        stringer.position.set(cx, midY - 0.12, cz + sOff);
+        stringer.rotation.z = angle;
       } else {
-        rail.position.set(cx + side * (width / 2 - 0.05), (yStart + yEnd) / 2 + 0.92, cz);
-        rail.rotation.x = -angle;
+        stringer.position.set(cx + sOff, midY - 0.12, cz);
+        stringer.rotation.x = -angle;
       }
-      rail.castShadow = true;
-      this.group.add(rail);
+      stringer.castShadow = true;
+      stringer.receiveShadow = true;
+      this.group.add(stringer);
+
+      // Subtle weathered hazard edge stripe along the deck lip
+      if (isMetal) {
+        const stripeGeo = axis === 'x'
+          ? new THREE.BoxGeometry(hyp - 0.05, 0.02, 0.07)
+          : new THREE.BoxGeometry(0.07, 0.02, hyp - 0.05);
+        const stripe = new THREE.Mesh(stripeGeo, trimMat);
+        const lipOff = side * (width / 2 - 0.06);
+        if (axis === 'x') {
+          stripe.position.set(cx, midY + 0.008, cz + lipOff);
+          stripe.rotation.z = angle;
+        } else {
+          stripe.position.set(cx + lipOff, midY + 0.008, cz);
+          stripe.rotation.x = -angle;
+        }
+        stripe.receiveShadow = true;
+        this.group.add(stripe);
+      }
     }
+
+    // 2. Non-slip steel traction cleats across metal ramps (visual detail flush on top surface)
+    if (isMetal) {
+      const cleatCount = Math.max(4, Math.floor(length / 0.62));
+      const cleatGeo = axis === 'x'
+        ? new THREE.BoxGeometry(0.055, 0.018, width - 0.24)
+        : new THREE.BoxGeometry(width - 0.24, 0.018, 0.055);
+      for (let i = 1; i < cleatCount; i++) {
+        const frac = i / cleatCount;
+        const along = -length / 2 + frac * length;
+        const yAt = yStart + dy * frac;
+        const cleat = new THREE.Mesh(cleatGeo, railMat);
+        if (axis === 'x') {
+          cleat.position.set(cx + along, yAt + 0.006, cz);
+          cleat.rotation.z = angle;
+        } else {
+          cleat.position.set(cx, yAt + 0.006, cz + along);
+          cleat.rotation.x = -angle;
+        }
+        cleat.receiveShadow = true;
+        this.group.add(cleat);
+      }
+    }
+
+    // 3. Complete industrial guardrails: top rail + mid rail + vertical posts anchored into the stringers
+    const postCount = Math.max(4, Math.round(length / 1.45));
+    const postGeo = new THREE.BoxGeometry(0.055, 0.98, 0.055);
+    for (const side of [-1, 1]) {
+      const rOff = side * (width / 2 + 0.02);
+      for (const railH of [0.94, 0.48]) {
+        const rSize = railH > 0.7 ? 0.065 : 0.045;
+        const rGeo = axis === 'x'
+          ? new THREE.BoxGeometry(hyp, rSize, rSize)
+          : new THREE.BoxGeometry(rSize, rSize, hyp);
+        const rail = new THREE.Mesh(rGeo, railMat);
+        if (axis === 'x') {
+          rail.position.set(cx, midY + railH, cz + rOff);
+          rail.rotation.z = angle;
+        } else {
+          rail.position.set(cx + rOff, midY + railH, cz);
+          rail.rotation.x = -angle;
+        }
+        rail.castShadow = true;
+        this.group.add(rail);
+      }
+      // Vertical stanchion posts connecting handrail directly into ramp deck/stringer
+      for (let i = 0; i <= postCount; i++) {
+        const frac = i / postCount;
+        const along = -length / 2 + frac * length;
+        const yAt = yStart + dy * frac;
+        const post = new THREE.Mesh(postGeo, railMat);
+        if (axis === 'x') {
+          post.position.set(cx + along, yAt + 0.47, cz + rOff);
+        } else {
+          post.position.set(cx + rOff, yAt + 0.47, cz + along);
+        }
+        post.castShadow = true;
+        this.group.add(post);
+      }
+    }
+
+    // 4. Grounded vertical steel support columns underneath the elevated half of the ramp
+    const highY = Math.max(yStart, yEnd);
+    if (highY > 1.2) {
+      const supportFracs = yStart > yEnd ? [0.14, 0.46] : [0.54, 0.86];
+      for (const frac of supportFracs) {
+        const along = -length / 2 + frac * length;
+        const yAt = yStart + dy * frac - thickness;
+        if (yAt < 0.5) continue;
+        const colGeo = new THREE.BoxGeometry(0.18, yAt, 0.18);
+        for (const side of [-1, 1]) {
+          const cOff = side * (width / 2 - 0.12);
+          const col = new THREE.Mesh(colGeo, steelMat);
+          if (axis === 'x') col.position.set(cx + along, yAt / 2, cz + cOff);
+          else col.position.set(cx + cOff, yAt / 2, cz + along);
+          col.castShadow = true;
+          col.receiveShadow = true;
+          this.group.add(col);
+        }
+      }
+    }
+
+    // 5. Flush steel entry threshold plate at ground end
+    const lowAlong = yStart < yEnd ? -length / 2 - 0.12 : length / 2 + 0.12;
+    const lowY = Math.min(yStart, yEnd);
+    const plateGeo = axis === 'x'
+      ? new THREE.BoxGeometry(0.32, 0.025, width + 0.12)
+      : new THREE.BoxGeometry(width + 0.12, 0.025, 0.32);
+    const plate = new THREE.Mesh(plateGeo, steelMat);
+    if (axis === 'x') plate.position.set(cx + lowAlong, lowY + 0.012, cz);
+    else plate.position.set(cx, lowY + 0.012, cz + lowAlong);
+    plate.receiveShadow = true;
+    this.group.add(plate);
   }
 
   addShippingContainer(

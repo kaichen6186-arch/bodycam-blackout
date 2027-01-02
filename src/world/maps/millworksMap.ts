@@ -169,29 +169,29 @@ export function buildMillworksMap(
       b.addBox(px, 4.1, pz, 0.9, 8.2, 0.9, wallDark, 'concrete', { tileSize: 4.5 });
     }
   }
-  // Disjoint second-floor steel catwalks (back z ∈ [-20.75, -16.25], sides z ∈ [-16.25, +3.0])
+  // Disjoint second-floor steel catwalks (back z ∈ [-20.75, -16.25], sides z ∈ [-16.25, +0.2] meeting ramps flush!)
   b.addFloor(0, 3.8, -18.5, 34, 4.5, metalWalk, 'metal', 2.4, 0.25);
-  b.addFloor(-14.5, 3.8, -6.625, 5.0, 19.25, metalWalk, 'metal', 2.4, 0.25);
-  b.addFloor(14.5, 3.8, -6.625, 5.0, 19.25, metalWalk, 'metal', 2.4, 0.25);
+  b.addFloor(-14.5, 3.8, -8.025, 5.0, 16.45, metalWalk, 'metal', 2.4, 0.25);
+  b.addFloor(14.5, 3.8, -8.025, 5.0, 16.45, metalWalk, 'metal', 2.4, 0.25);
   // Matte dark steel mezzanine fascia trim (kills underside moiré) & safety handrails!
   const railMat = new THREE.MeshStandardMaterial({ color: 0x262a2e, metalness: 0.45, roughness: 0.88 });
   for (const s of [-1, 1]) {
-    const fascia = new THREE.Mesh(new THREE.BoxGeometry(5.1, 0.22, 20.1), railMat);
-    fascia.position.set(s * 14.5, 3.55, -7);
+    const fascia = new THREE.Mesh(new THREE.BoxGeometry(5.1, 0.22, 16.55), railMat);
+    fascia.position.set(s * 14.5, 3.55, -8.025);
     b.group.add(fascia);
-    const topRail = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 20), railMat);
-    topRail.position.set(s * 12.1, 4.78, -7);
+    const topRail = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 16.45), railMat);
+    topRail.position.set(s * 12.1, 4.78, -8.025);
     b.group.add(topRail);
-    const midRail = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 20), railMat);
-    midRail.position.set(s * 12.1, 4.30, -7);
+    const midRail = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 16.45), railMat);
+    midRail.position.set(s * 12.1, 4.30, -8.025);
     b.group.add(midRail);
-    for (let pz = -16; pz <= 2; pz += 3) {
+    for (let pz = -16; pz <= 0.2; pz += 2.7) {
       const post = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.0, 0.06), railMat);
       post.position.set(s * 12.1, 4.30, pz);
       b.group.add(post);
     }
     // Grounded vertical steel I-beam columns supporting the mezzanine slabs
-    for (const cz of [-15, -7, 1]) {
+    for (const cz of [-15, -7.5, 0.0]) {
       const col = new THREE.Mesh(new THREE.BoxGeometry(0.22, 3.6, 0.22), railMat);
       col.position.set(s * 12.1, 1.8, cz);
       col.castShadow = true;
@@ -199,8 +199,9 @@ export function buildMillworksMap(
       b.group.add(col);
     }
   }
-  b.addRamp(-14.5, 3.8, 0, 3.5, 3.2, 7.6, 'z', metalWalk, 'metal');
-  b.addRamp(14.5, 3.8, 0, 3.5, 3.2, 7.6, 'z', metalWalk, 'metal');
+  // Ramps bolt flush to catwalk edge z=+0.2 (y=3.8) down to factory floor z=+7.0 (y=0) — ZERO slab clipping!
+  b.addRamp(-14.5, 3.8, 0, 3.6, 3.4, 6.8, 'z', metalWalk, 'metal');
+  b.addRamp(14.5, 3.8, 0, 3.6, 3.4, 6.8, 'z', metalWalk, 'metal');
   b.addBox(0, 4.3, -16.3, 24, 0.95, 0.14, textures.rustedSteel, 'metal');
 
   // Heavy cover inside turbine hall
