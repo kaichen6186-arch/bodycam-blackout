@@ -1234,8 +1234,9 @@ export class GameEngine {
       if (!z.alive) continue;
       const to = new THREE.Vector3().subVectors(z.pos.clone().add(new THREE.Vector3(0, 1.1, 0)), origin);
       if (to.length() <= reach && to.normalize().dot(dir) > 0.45) {
-        const r = this.zombieAI.damageZombie(z, 65, 'torso', this.ballistics, this.sound);
+        const r = this.zombieAI.damageZombie(z, 65, 'torso', this.ballistics, this.sound, dir, false);
         z.vel.addScaledVector(dir, 6.5);
+        this.sound.playMeleeHit(true);
         this.sound.playHitmarker(false, r.killed);
         if (r.killed) {
           this.zombiePoints += z.pointsValue;
@@ -1248,13 +1249,20 @@ export class GameEngine {
       if (!b.alive || (this.currentConfig.mode === 'tdm' && b.team === 'alpha')) continue;
       const to = new THREE.Vector3().subVectors(b.pos.clone().add(new THREE.Vector3(0, 1.1, 0)), origin);
       if (to.length() <= reach && to.normalize().dot(dir) > 0.45) {
-        if (this.botAI.damageBot(b, 85, 'torso', dir, false, this.ballistics)) {
-          this.sound.playHitmarker(false, true);
+        const killed = this.botAI.damageBot(b, 85, 'torso', dir, false, this.ballistics);
+        this.sound.playMeleeHit(true);
+        this.sound.playHitmarker(false, killed);
+        if (killed) {
           this.recordPlayerKill(b.name, b.team, 'MELEE', false, 1.5, true, false);
           if (this.currentConfig.mode === 'tdm') this.alphaScore++;
         }
         return;
       }
+    }
+    const wallHit = this.physics.raycastWorld(origin, dir, 2.0);
+    if (wallHit) {
+      this.sound.playMeleeHit(false);
+      this.ballistics.spawnImpactFX(wallHit.point, wallHit.normal, wallHit.material, false);
     }
   }
 

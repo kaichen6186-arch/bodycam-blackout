@@ -3,6 +3,8 @@ import { HitZone, TeamId, ZombieArchetype } from '../types/game';
 import { TextureLibrary } from '../graphics/ProceduralTextures';
 import { AssetManager } from '../assets/AssetManager';
 import { unifyObjectMaterials } from '../graphics/MaterialUnify';
+import { layerClips, makeClipInPlace, retargetClipWorld } from './RigRetarget';
+import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 
 export interface CharacterAnimState {
   crouching?: boolean;
@@ -105,75 +107,30 @@ function normalizeAndGroundModel(model: THREE.Group, targetHeight: number, yawFi
   model.position.y -= scaledBox.min.y;
 }
 
-function findBoneByBase(root: THREE.Object3D, baseName: string): THREE.Object3D | null {
-  let found: THREE.Object3D | null = null;
-  root.traverse((o) => {
-    if (found) return;
-    const stripped = (o.name || '').replace(/_\d+$/, '');
-    if (stripped === baseName) found = o;
-  });
-  return found;
-}
-
 /**
- * Retargets Mixamo quaternion animation tracks from `soldier_mil` onto `soldier_tac`'s
- * `_01/_02/...` bone naming while preserving `soldier_tac`'s own rest scale & upright hips orientation.
+ * Retargets Mixamo animation clips from `soldier_mil` onto `soldier_tac` or `zombie_hazmat`
+ * using world-space rest-pose deltas (handles sanitized `mixamorigHips_01` node names cleanly).
  */
 function retargetMixamoClip(
   srcClip: THREE.AnimationClip,
-  tacScene: THREE.Object3D,
+  tgtScene: THREE.Object3D,
   milScene: THREE.Object3D | null,
-  rigKey = 'tac'
+  rigKey = 'tac',
+  opts?: { hipsPosition?: boolean; inPlace?: boolean }
 ): THREE.AnimationClip {
-  const cacheKey = `${rigKey}:${srcClip.name}`;
+  const cacheKey = `${rigKey}:${srcClip.name}:${opts?.hipsPosition ? 'hp' : ''}:${opts?.inPlace ? 'ip' : ''}`;
   const cached = retargetedClipCache.get(cacheKey);
   if (cached) return cached;
+  if (!milScene) return srcClip;
 
-  const boneMap = new Map<string, string>();
-  tacScene.traverse((o) => {
-    const nm = o.name || '';
-    if (nm.includes('mixamorig:')) {
-      boneMap.set(nm.replace(/_\d+$/, ''), nm);
-    }
+  const srcClone = SkeletonUtils.clone(milScene);
+  const tgtClone = SkeletonUtils.clone(tgtScene);
+  const clip = retargetClipWorld(srcClone, srcClip, tgtClone, {
+    fps: 30,
+    hipsPosition: opts?.hipsPosition ?? false,
+    inPlace: opts?.inPlace ?? false,
+    name: `${rigKey}_${srcClip.name}`,
   });
-
-  const tacHips = findBoneByBase(tacScene, 'mixamorig:Hips');
-  const milHips = milScene ? findBoneByBase(milScene, 'mixamorig:Hips') : null;
-  const qDeltaHips = new THREE.Quaternion();
-  let useHipsDelta = false;
-  if (tacHips && milHips) {
-    qDeltaHips.copy(tacHips.quaternion).multiply(milHips.quaternion.clone().invert());
-    useHipsDelta = true;
-  }
-
-  const tracks: THREE.KeyframeTrack[] = [];
-  const tmpQ = new THREE.Quaternion();
-  for (const tr of srcClip.tracks) {
-    const dot = tr.name.lastIndexOf('.');
-    if (dot < 0) continue;
-    const nodeName = tr.name.slice(0, dot);
-    const prop = tr.name.slice(dot + 1);
-    if (prop !== 'quaternion') continue;
-    const base = nodeName.replace(/_\d+$/, '');
-    const targetName = boneMap.get(base);
-    if (!targetName) continue;
-
-    const vals = new Float32Array(tr.values.length);
-    if (base === 'mixamorig:Hips' && useHipsDelta) {
-      for (let i = 0; i < tr.values.length; i += 4) {
-        tmpQ.set(tr.values[i], tr.values[i + 1], tr.values[i + 2], tr.values[i + 3]);
-        tmpQ.premultiply(qDeltaHips).normalize();
-        vals[i] = tmpQ.x;
-        vals[i + 1] = tmpQ.y;
-        vals[i + 2] = tmpQ.z;
-        vals[i + 3] = tmpQ.w;
-      }
-    } else {
-      vals.set(tr.values);
-    }
-    tracks.push(new THREE.QuaternionKeyframeTrack(`${targetName}.quaternion`, tr.times.slice(), vals));
-  }
-  const clip = new THREE.AnimationClip(srcClip.name, srcClip.duration, tracks);
   retargetedClipCache.set(cacheKey, clip);
   return clip;
 }
@@ -295,10 +252,12 @@ export function buildOperatorModel(
       }
       return undefined;
     };
-    const prep = (names: string[], once = false): THREE.AnimationAction | undefined => {
+    const prep = (names: string[], once = false, hipsPosition = false): THREE.AnimationAction | undefined => {
       const c = findClip(names);
       if (!c) return undefined;
-      const rc = isTac ? retargetMixamoClip(c, model, milSrc?.scene ?? null) : c;
+      const rc = isTac
+        ? retargetMixamoClip(c, model, milSrc?.scene ?? null, 'tac', { hipsPosition, inPlace: !hipsPosition })
+        : c;
       const act = mixer.clipAction(rc);
       if (once) {
         act.setLoop(THREE.LoopOnce, 1);
@@ -316,8 +275,8 @@ export function buildOperatorModel(
       shoot: prep(['shoot'], true),
       reload: prep(['reload'], true),
       hit: prep(['hit'], true),
-      death: prep(['death'], true),
-      downed: prep(['downed'], true),
+      death: prep(['death'], true, true),
+      downed: prep(['downed'], true, true),
     };
     const startAction = actions.idle ?? actions.walk;
     if (startAction) {
@@ -329,7 +288,7 @@ export function buildOperatorModel(
     return {
       root, bodyPivot, headPivot, leftArm, rightArm, leftLeg, rightLeg,
       muzzlePoint, rifleMount, baseRiflePos, hitMeshes, mixer, actions,
-      currentAction: startAction, deathPlayed: false, deathVariant: 0, deathDropY: 0.78,
+      currentAction: startAction, deathPlayed: false, deathVariant: 0, deathDropY: 0,
       recoilKick: 0, isRigged: true, lastTime: 0,
     };
   }
@@ -435,10 +394,27 @@ export function buildZombieModel(
     const mixer = new THREE.AnimationMixer(model);
     const findClip = (name: string) =>
       zAsset.animations.find((c) => c.name.toLowerCase().includes(name.toLowerCase()));
-    const idleClip = findClip('idle') ?? zAsset.animations[0];
-    const walkClip = findClip('walk') ?? zAsset.animations[0];
-    const attackClip = findClip('skill') ?? walkClip;
-    const spottedClip = findClip('enemyspotted') ?? idleClip;
+    const rawIdle = findClip('idle') ?? zAsset.animations[0];
+    const rawWalk = findClip('walk') ?? zAsset.animations[0];
+    const rawAttack = findClip('skill') ?? rawWalk;
+    const rawSpotted = findClip('enemyspotted') ?? rawIdle;
+
+    // Strip horizontal root-motion drift from native zombie clips so walk/idle loop cleanly in place!
+    const getCachedInPlace = (key: string, clip: THREE.AnimationClip | undefined): THREE.AnimationClip | undefined => {
+      if (!clip) return undefined;
+      const ck = `zombie_ip:${key}`;
+      const hit = retargetedClipCache.get(ck);
+      if (hit) return hit;
+      const ip = makeClipInPlace(clip, ck);
+      retargetedClipCache.set(ck, ip);
+      return ip;
+    };
+
+    const idleClip = getCachedInPlace('idle', rawIdle);
+    const walkClip = getCachedInPlace('walk', rawWalk);
+    const attackClip = getCachedInPlace('attack', rawAttack);
+    const spottedClip = getCachedInPlace('spotted', rawSpotted);
+
     const attackAct = attackClip ? mixer.clipAction(attackClip) : undefined;
     if (attackAct) {
       attackAct.setLoop(THREE.LoopOnce, 1);
@@ -449,27 +425,64 @@ export function buildZombieModel(
       spottedAct.setLoop(THREE.LoopOnce, 1);
       spottedAct.clampWhenFinished = false;
     }
-    // Retarget Mixamo death & downed clips from soldier_mil onto zombie_hazmat!
+
+    // World-space retargeted Mixamo clips from soldier_mil onto zombie_hazmat (death, downed, hit, sprint run!)
     const milSrc = assets.characters.get('soldier_mil') ?? null;
-    const prepZDeath = (nm: string): THREE.AnimationAction | undefined => {
-      if (!milSrc) return undefined;
+    const zSrc = assets.characters.get('zombie_hazmat') ?? null;
+    const prepZRetarget = (
+      nm: string,
+      once: boolean,
+      hipsPosition: boolean,
+      inPlace: boolean
+    ): THREE.AnimationAction | undefined => {
+      if (!milSrc || !zSrc) return undefined;
       const c = milSrc.animations.find((a) => a.name.toLowerCase() === nm);
       if (!c) return undefined;
-      const rc = retargetMixamoClip(c, model, milSrc.scene, 'zombie');
+      const rc = retargetMixamoClip(c, zSrc.scene, milSrc.scene, 'zombie', { hipsPosition, inPlace });
       if (rc.tracks.length < 4) return undefined;
       const act = mixer.clipAction(rc);
-      act.setLoop(THREE.LoopOnce, 1);
-      act.clampWhenFinished = true;
+      if (once) {
+        act.setLoop(THREE.LoopOnce, 1);
+        act.clampWhenFinished = true;
+      }
       return act;
     };
+
+    // Build a hunched zombie sprint clip (fast retargeted running legs + zombie reaching upper body)
+    let runAct: THREE.AnimationAction | undefined;
+    if (milSrc && zSrc && walkClip) {
+      const ckRun = 'zombie_layered_run';
+      let layeredRun = retargetedClipCache.get(ckRun);
+      if (!layeredRun) {
+        const runSrc = milSrc.animations.find((a) => a.name.toLowerCase() === 'run');
+        if (runSrc) {
+          const retargetedRun = retargetMixamoClip(runSrc, zSrc.scene, milSrc.scene, 'zombie', {
+            hipsPosition: true,
+            inPlace: true,
+          });
+          if (retargetedRun.tracks.length >= 4) {
+            layeredRun = layerClips(retargetedRun, walkClip, ckRun);
+            retargetedClipCache.set(ckRun, layeredRun);
+          }
+        }
+      }
+      runAct = layeredRun ? mixer.clipAction(layeredRun) : (walkClip ? mixer.clipAction(walkClip) : undefined);
+    } else {
+      runAct = walkClip ? mixer.clipAction(walkClip) : undefined;
+    }
+
+    const hitAct = prepZRetarget('hit', true, false, true);
+    if (hitAct) hitAct.clampWhenFinished = false;
+
     const actions = {
       idle: idleClip ? mixer.clipAction(idleClip) : undefined,
       walk: walkClip ? mixer.clipAction(walkClip) : undefined,
-      run: walkClip ? mixer.clipAction(walkClip) : undefined,
+      run: runAct,
       attack: attackAct,
       spotted: spottedAct,
-      death: prepZDeath('death'),
-      downed: prepZDeath('downed'),
+      hit: hitAct,
+      death: prepZRetarget('death', true, true, false),
+      downed: prepZRetarget('downed', true, true, false),
     };
     const startAction = actions.walk ?? actions.idle;
     if (startAction) {
@@ -481,7 +494,7 @@ export function buildZombieModel(
     return {
       root, bodyPivot, headPivot, leftArm, rightArm, leftLeg, rightLeg,
       muzzlePoint, hitMeshes, mixer, actions, currentAction: startAction,
-      deathPlayed: false, deathVariant: 0, deathDropY: 0.74 * scale, isRigged: true, lastTime: 0,
+      deathPlayed: false, deathVariant: 0, deathDropY: 0, isRigged: true, lastTime: 0,
     };
   }
 
@@ -570,20 +583,27 @@ export function animateCharacter(
     if (isZombie) {
       if (state?.attacking && c.actions.attack) {
         desired = c.actions.attack;
-      } else if (state?.spotted && c.actions.spotted) {
+      } else if (state?.hit && c.actions.hit) {
+        desired = c.actions.hit;
+      } else if (state?.spotted && c.actions.spotted && speed < 1.2) {
         desired = c.actions.spotted;
+      } else if (speed > 3.4 && c.actions.run) {
+        desired = c.actions.run;
       } else {
-        desired = speed > 0.35 ? c.actions.walk : c.actions.idle;
+        desired = speed > 0.25 ? c.actions.walk : c.actions.idle;
       }
-      transitionAction(c, desired, 0.14);
+      transitionAction(c, desired, state?.hit ? 0.06 : 0.16);
       if (desired) {
         desired.timeScale =
-          desired === c.actions.attack ? 1.35
+          desired === c.actions.attack ? 1.45
+          : desired === c.actions.hit ? 1.3
           : desired === c.actions.spotted ? 1.15
-          : Math.max(0.75, Math.min(2.1, speed / 2.2));
+          : desired === c.actions.run ? Math.max(0.85, Math.min(1.65, speed / 4.2))
+          : desired === c.actions.walk ? Math.max(0.85, Math.min(2.2, speed / 1.45))
+          : 1.0;
       }
       // Subtle hit flinch tilt
-      c.bodyPivot.rotation.x = state?.hit ? -0.14 : 0;
+      c.bodyPivot.rotation.x = state?.hit ? -0.1 : 0;
     } else {
       if (state?.reloading && c.actions.reload) {
         desired = c.actions.reload;

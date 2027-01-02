@@ -69,8 +69,8 @@ export class BodycamAudioEngine {
   private agcNode: DynamicsCompressorNode | null = null;
   private indoorWet: GainNode | null = null;
   private outdoorWet: GainNode | null = null;
-  private ambienceLoopSource: AudioBufferSourceNode | null = null;
-  private ambienceFilter: BiquadFilterNode | null = null;
+  private ambienceNodes: AudioNode[] = [];
+  private ambienceStops: Array<() => void> = [];
   private currentIndoorBlend = 0.5;
   private settings: AudioSettings;
   private initialized = false;
@@ -253,53 +253,82 @@ export class BodycamAudioEngine {
     this.unlock();
     this.stopAmbience();
     if (!this.ctx || !this.noiseBuffer || !this.ambienceBus) return;
+    const ctx = this.ctx;
 
-    const src = this.ctx.createBufferSource();
-    src.buffer = this.noiseBuffer;
-    src.loop = true;
+    // Layer 1: Deep atmospheric rumble / ventilation bed
+    const bedSrc = ctx.createBufferSource();
+    bedSrc.buffer = this.noiseBuffer;
+    bedSrc.loop = true;
+    const bedFilter = ctx.createBiquadFilter();
+    bedFilter.type = 'lowpass';
+    bedFilter.frequency.value = mood === 'underground' ? 145 : mood === 'duskRain' ? 210 : 190;
+    const bedGain = ctx.createGain();
+    bedGain.gain.value = mood === 'menu' ? 0.14 : mood === 'underground' ? 0.42 : 0.24;
+    bedSrc.connect(bedFilter);
+    bedFilter.connect(bedGain);
+    bedGain.connect(this.ambienceBus);
+    bedSrc.start();
 
-    const filter = this.ctx.createBiquadFilter();
-    const g = this.ctx.createGain();
-    if (mood === 'duskRain') {
-      filter.type = 'bandpass';
-      filter.frequency.value = 1850;
-      filter.Q.value = 0.6;
-      g.gain.value = 0.36;
-    } else if (mood === 'underground') {
-      filter.type = 'lowpass';
-      filter.frequency.value = 190;
-      g.gain.value = 0.45;
-    } else if (mood === 'overcast') {
-      filter.type = 'bandpass';
-      filter.frequency.value = 340;
-      filter.Q.value = 0.7;
-      g.gain.value = 0.24;
-    } else {
-      filter.type = 'lowpass';
-      filter.frequency.value = 260;
-      g.gain.value = 0.16;
+    // Layer 2: LFO-modulated wind gusts / rain patter / tunnel air draft
+    const airSrc = ctx.createBufferSource();
+    airSrc.buffer = this.noiseBuffer;
+    airSrc.loop = true;
+    const airFilter = ctx.createBiquadFilter();
+    airFilter.type = 'bandpass';
+    airFilter.frequency.value =
+      mood === 'duskRain' ? 2150 : mood === 'underground' ? 520 : mood === 'overcast' ? 420 : 320;
+    airFilter.Q.value = mood === 'duskRain' ? 0.55 : 1.1;
+    const airGain = ctx.createGain();
+    airGain.gain.value =
+      mood === 'duskRain' ? 0.28 : mood === 'underground' ? 0.14 : mood === 'overcast' ? 0.15 : 0.08;
+
+    const lfo = ctx.createOscillator();
+    lfo.type = 'sine';
+    lfo.frequency.value = mood === 'duskRain' ? 0.14 : 0.09;
+    const lfoDepth = ctx.createGain();
+    lfoDepth.gain.value = mood === 'duskRain' ? 380 : 160;
+    lfo.connect(lfoDepth);
+    lfoDepth.connect(airFilter.frequency);
+    lfo.start();
+
+    airSrc.connect(airFilter);
+    airFilter.connect(airGain);
+    airGain.connect(this.ambienceBus);
+    airSrc.start(0, 0.7);
+
+    this.ambienceNodes = [bedSrc, bedFilter, bedGain, airSrc, airFilter, airGain, lfo, lfoDepth];
+    this.ambienceStops = [
+      () => { try { bedSrc.stop(); } catch {} },
+      () => { try { airSrc.stop(); } catch {} },
+      () => { try { lfo.stop(); } catch {} },
+    ];
+
+    // Layer 3: Subtle fluorescent / HVAC 60Hz hum in underground quarantine
+    if (mood === 'underground') {
+      const hum = ctx.createOscillator();
+      hum.type = 'triangle';
+      hum.frequency.value = 60;
+      const humLp = ctx.createBiquadFilter();
+      humLp.type = 'lowpass';
+      humLp.frequency.value = 130;
+      const humG = ctx.createGain();
+      humG.gain.value = 0.06;
+      hum.connect(humLp);
+      humLp.connect(humG);
+      humG.connect(this.ambienceBus);
+      hum.start();
+      this.ambienceNodes.push(hum, humLp, humG);
+      this.ambienceStops.push(() => { try { hum.stop(); } catch {} });
     }
-
-    src.connect(filter);
-    filter.connect(g);
-    g.connect(this.ambienceBus);
-    src.start();
-
-    this.ambienceLoopSource = src;
-    this.ambienceFilter = filter;
   }
 
   stopAmbience(): void {
-    if (this.ambienceLoopSource) {
-      try {
-        this.ambienceLoopSource.stop();
-        this.ambienceLoopSource.disconnect();
-      } catch {
-        // ignore
-      }
-      this.ambienceLoopSource = null;
-      this.ambienceFilter = null;
+    for (const stop of this.ambienceStops) stop();
+    for (const node of this.ambienceNodes) {
+      try { node.disconnect(); } catch {}
     }
+    this.ambienceStops = [];
+    this.ambienceNodes = [];
   }
 
   createSpatialPanner(pos?: { x: number; y: number; z: number }, refDist = 4, maxDist = 75): AudioNode {

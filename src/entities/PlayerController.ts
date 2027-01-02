@@ -37,6 +37,8 @@ export class PlayerController {
   public activeSlot: 'primary' | 'secondary' = 'primary';
   public slots: Record<'primary' | 'secondary', WeaponRuntimeState>;
   private fireCooldown = 0;
+  public meleeCooldown = 0;
+  public readonly meleeCooldownMax = 0.90;
   private triggerWasHeld = false;
   private burstRemaining = 0;
   private footstepDist = 0;
@@ -239,7 +241,8 @@ export class PlayerController {
       onMelee: (origin: THREE.Vector3, dir: THREE.Vector3) => void;
     }
   ): void {
-    // Decay FX
+    // Decay FX & cooldowns
+    this.meleeCooldown = Math.max(0, this.meleeCooldown - dt);
     this.flashbangBlind = Math.max(0, this.flashbangBlind - dt * 0.32);
     this.suppression = Math.max(0, this.suppression - dt * 0.38);
     this.damageFlash = Math.max(0, this.damageFlash - dt * 1.4);
@@ -456,8 +459,11 @@ export class PlayerController {
       callbacks.onThrowGrenade(camera.position.clone(), fwd, 'flash');
       sound.playToggleSwitch(true);
     }
-    if (input.wasPressed('melee')) {
+    if (input.wasPressed('melee') && this.meleeCooldown <= 0 && !wState.reloading) {
+      this.meleeCooldown = this.meleeCooldownMax;
+      this.fireSprintBlockTimer = Math.max(this.fireSprintBlockTimer, 0.36);
       vm.triggerMelee();
+      sound.playMeleeSwing();
       const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion).normalize();
       callbacks.onMelee(camera.position.clone(), fwd);
     }
@@ -490,8 +496,9 @@ export class PlayerController {
     // Weapon firing
     this.fireCooldown = Math.max(0, this.fireCooldown - dt);
     const mode = def.fireModes[wState.fireModeIndex] ?? 'auto';
+    const meleeSwingActive = this.meleeCooldown > this.meleeCooldownMax - 0.34;
     let wantShot = false;
-    if (!wState.reloading && this.fireCooldown <= 0) {
+    if (!wState.reloading && !meleeSwingActive && this.fireCooldown <= 0) {
       if (mode === 'auto' && fireHeld) wantShot = true;
       else if (mode === 'semi' && fireHeld && !this.triggerWasHeld) wantShot = true;
       else if (mode === 'burst') {

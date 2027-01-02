@@ -26,6 +26,8 @@ export interface ZombieEntity {
   spottedAnimTimer: number;
   hasSpotted: boolean;
   hitAnimTimer: number;
+  hitSoundCooldown: number;
+  stepTimer: number;
   groanTimer: number;
   path: THREE.Vector3[];
   pathTimer: number;
@@ -96,6 +98,8 @@ export class ZombieAIController {
       spottedAnimTimer: 0,
       hasSpotted: false,
       hitAnimTimer: 0,
+      hitSoundCooldown: 0,
+      stepTimer: 0.25 + Math.random() * 0.4,
       groanTimer: 2 + Math.random() * 5,
       path: [],
       pathTimer: 0,
@@ -151,6 +155,10 @@ export class ZombieAIController {
       sound.playZombieSound(z.archetype === 'boss' ? 'boss' : 'death', z.pos);
       return { killed: true, actualDmg };
     }
+    if (z.hitSoundCooldown <= 0) {
+      z.hitSoundCooldown = 0.32;
+      sound.playZombieSound('hit', z.pos);
+    }
     return { killed: false, actualDmg };
   }
 
@@ -188,6 +196,7 @@ export class ZombieAIController {
       z.attackAnimTimer = Math.max(0, z.attackAnimTimer - dt);
       z.spottedAnimTimer = Math.max(0, z.spottedAnimTimer - dt);
       z.hitAnimTimer = Math.max(0, z.hitAnimTimer - dt);
+      z.hitSoundCooldown = Math.max(0, z.hitSoundCooldown - dt);
       z.blindTimer = Math.max(0, z.blindTimer - dt);
       z.groanTimer -= dt;
       if (z.groanTimer <= 0) {
@@ -328,7 +337,15 @@ export class ZombieAIController {
 
       z.model.root.position.copy(z.pos);
       z.model.root.rotation.y = z.yaw;
-      animateCharacter(z.model, time, Math.hypot(z.vel.x, z.vel.z), true, 0, true, {
+      const moveSpeed = Math.hypot(z.vel.x, z.vel.z);
+      if (moveSpeed > 0.6 && z.pos.distanceTo(playerPos) < 22) {
+        z.stepTimer -= dt * Math.max(0.7, moveSpeed / 2.2);
+        if (z.stepTimer <= 0) {
+          z.stepTimer = z.archetype === 'sprinter' ? 0.32 : 0.56;
+          sound.playZombieFootstep(z.pos, z.archetype === 'brute' || z.archetype === 'boss');
+        }
+      }
+      animateCharacter(z.model, time, moveSpeed, true, 0, true, {
         attacking: z.attackAnimTimer > 0,
         spotted: z.spottedAnimTimer > 0,
         hit: z.hitAnimTimer > 0,
