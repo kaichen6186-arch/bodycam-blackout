@@ -385,11 +385,8 @@ export function buildZombieModel(
       bodyPivot.add(pupil);
     }
 
-    if (archetype === 'boss') {
-      const bossLight = new THREE.PointLight(0xff3818, 5.5, 9);
-      bossLight.position.set(0, 1.5, 0.5);
-      bodyPivot.add(bossLight);
-    }
+    // NOTE: Boss red glow uses a pre-allocated pooled PointLight in ZombieAIController
+    // so spawning/despawning a boss NEVER changes NUM_POINT_LIGHTS or freezes WebGL!
 
     const mixer = new THREE.AnimationMixer(model);
     const findClip = (name: string) =>
@@ -531,11 +528,11 @@ export function animateCharacter(
     const sideSign = (c.deathVariant ?? 0) % 2 === 0 ? 1 : -1;
 
     if (c.isRigged && c.mixer && c.actions?.death) {
+      const deathAct = c.actions.death;
       if (!c.deathPlayed) {
         c.deathPlayed = true;
         // Stop all active locomotion/hit/attack clips cleanly so none hold upright weight!
         c.mixer.stopAllAction();
-        const deathAct = c.actions.death;
         deathAct.reset();
         deathAct.setLoop(THREE.LoopOnce, 1);
         deathAct.clampWhenFinished = true;
@@ -545,7 +542,16 @@ export function animateCharacter(
         deathAct.play();
         c.currentAction = deathAct;
       }
-      c.mixer.update(dt);
+      // Lock cleanly onto the final flat-on-floor frame once finished so corpses NEVER snap upright!
+      const clipEnd = Math.max(0.05, deathAct.getClip().duration - 0.03);
+      if (!deathAct.paused && deathAct.time < clipEnd) {
+        c.mixer.update(dt);
+        if (deathAct.time >= clipEnd) {
+          deathAct.time = clipEnd;
+          deathAct.paused = true;
+          c.mixer.update(0);
+        }
+      }
       c.bodyPivot.rotation.x = 0;
       const dropTarget = c.deathDropY ?? 0;
       c.bodyPivot.position.y = -ease * dropTarget;

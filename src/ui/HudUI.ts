@@ -17,6 +17,7 @@ export class HudUI {
   private shopOpen = false;
   private squadOpen = false;
   private ammoPeekTimer = 0;
+  private activeEngine: GameEngine | null = null;
 
   private waveData = { wave: 1, remaining: 0, isBlackout: false, isBoss: false, intermission: 0 };
 
@@ -52,6 +53,17 @@ export class HudUI {
     bus.on('ammoChanged', () => {
       this.ammoPeekTimer = 3.2;
     });
+
+    // Allow closing the paused Field Shop with Escape or the Field Shop hotkey (`B`)
+    window.addEventListener('keydown', (e) => {
+      if (!this.shopOpen || !this.activeEngine) return;
+      const shopKey = this.activeEngine.settings.controls.keybinds.fieldShop;
+      if (e.code === 'Escape' || e.code === shopKey) {
+        e.preventDefault();
+        e.stopPropagation();
+        this.toggleShop(this.activeEngine, false);
+      }
+    });
   }
 
   private ensureLayers(): void {
@@ -63,14 +75,17 @@ export class HudUI {
   }
 
   toggleShop(engine: GameEngine, force?: boolean): void {
+    this.activeEngine = engine;
     this.shopOpen = force !== undefined ? force : !this.shopOpen;
     if (this.shopOpen) {
       this.squadOpen = false;
       engine.hudModalOpen = true;
+      engine.shopPaused = true;
       engine.input.setGameplayActive(false);
       engine.input.exitPointerLock();
     } else {
       engine.hudModalOpen = false;
+      engine.shopPaused = false;
       if (engine.screen === 'playing') {
         engine.input.setGameplayActive(true);
         engine.input.requestPointerLock();
@@ -99,6 +114,10 @@ export class HudUI {
   closeOverlays(): void {
     this.shopOpen = false;
     this.squadOpen = false;
+    if (this.activeEngine) {
+      this.activeEngine.hudModalOpen = false;
+      this.activeEngine.shopPaused = false;
+    }
     this.liveLayer = null;
     this.modalLayer = null;
   }
@@ -120,7 +139,7 @@ export class HudUI {
           <div class="panel" style="width:560px;padding:24px;display:flex;flex-direction:column;gap:12px;">
             <div style="display:flex;justify-content:space-between;align-items:center;">
               <div>
-                <div class="eyebrow">${isRange ? 'RANGE ARMORY RACK' : 'FIELD SUPPLY TERMINAL'}</div>
+                <div class="eyebrow">${isRange ? 'RANGE ARMORY RACK // PAUSED' : 'FIELD SUPPLY TERMINAL // GAME PAUSED'}</div>
                 <h3 style="font-family:var(--font-display);font-size:28px;">${isRange ? 'HOT-SWAP ANY WEAPON' : `${engine.zombiePoints.toLocaleString()} PTS AVAILABLE`}</h3>
               </div>
               <button class="btn btn-sm" id="shop-close">CLOSE</button>
@@ -442,6 +461,11 @@ export class HudUI {
         ` : ''}
 
         <div class="hud-vitals">
+          ${p.spawnInvulnTimer > 0 ? `
+            <div class="mono" style="font-size:10px;letter-spacing:0.12em;color:var(--cyan);margin-bottom:3px;text-shadow:0 0 8px rgba(76,201,240,0.45);">
+              ● SPAWN PROTECTION ${p.spawnInvulnTimer.toFixed(1)}S
+            </div>
+          ` : ''}
           <div style="display:flex;justify-content:space-between;font-family:var(--font-mono);font-size:11px;">
             <span>HP <b>${Math.ceil(p.hp)}</b>${p.bleeding ? ' <span style="color:var(--red);">BLEEDING</span>' : ''}</span>
             <span style="color:var(--cyan);">ARMOR <b>${Math.ceil(p.armor)}</b></span>

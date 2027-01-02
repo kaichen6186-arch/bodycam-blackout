@@ -21,6 +21,7 @@ export class PlayerController {
   public onGround = true;
   public alive = true;
   public deathTimer = 0;
+  public spawnInvulnTimer = 0;
 
   // Vitals & tactical inventory
   public hp = 100;
@@ -144,6 +145,7 @@ export class PlayerController {
     this.bleeding = false;
     this.alive = true;
     this.deathTimer = 0;
+    this.spawnInvulnTimer = 3.0;
     this.flashbangBlind = 0;
     this.suppression = 0;
     this.damageFlash = 0;
@@ -199,7 +201,7 @@ export class PlayerController {
   }
 
   applyDamage(amount: number, fromPos?: THREE.Vector3): boolean {
-    if (!this.alive) return false;
+    if (!this.alive || this.spawnInvulnTimer > 0) return false;
     let remaining = amount;
     if (this.armor > 0) {
       const absorbed = Math.min(this.armor, amount * 0.55);
@@ -248,6 +250,7 @@ export class PlayerController {
   ): void {
     // Decay FX & cooldowns
     this.meleeCooldown = Math.max(0, this.meleeCooldown - dt);
+    this.spawnInvulnTimer = Math.max(0, this.spawnInvulnTimer - dt);
     this.flashbangBlind = Math.max(0, this.flashbangBlind - dt * 0.32);
     this.suppression = Math.max(0, this.suppression - dt * 0.38);
     this.damageFlash = Math.max(0, this.damageFlash - dt * 1.4);

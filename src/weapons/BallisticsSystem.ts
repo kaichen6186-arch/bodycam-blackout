@@ -48,10 +48,28 @@ interface PooledLight {
   baseIntensity: number;
 }
 
+interface BloodGib {
+  mesh: THREE.Mesh;
+  vel: THREE.Vector3;
+  angVel: THREE.Vector3;
+  age: number;
+  maxAge: number;
+  bounced: boolean;
+  active: boolean;
+}
+
+interface ExpandingPool {
+  mesh: THREE.Mesh;
+  age: number;
+  maxAge: number;
+  targetScale: number;
+}
+
 const FLASH_LIGHT_POOL_SIZE = 4;
 const TRACER_POOL_SIZE = 24;
 const SHELL_POOL_PER_TYPE = 20;
-const PARTICLE_POOL_SIZE = 80;
+const PARTICLE_POOL_SIZE = 128;
+const BLOOD_GIB_POOL_SIZE = 56;
 
 /**
  * Zero-allocation, zero-shader-recompile ballistics FX system.
@@ -76,22 +94,27 @@ export class BallisticsSystem {
   private hullCursor = 0;
   private particles: ParticlePuff[] = [];
   private particleCursor = 0;
+  private bloodGibs: BloodGib[] = [];
+  private bloodGibCursor = 0;
+  private expandingPools: ExpandingPool[] = [];
   private grenades: GrenadeObj[] = [];
   private lightPool: PooledLight[] = [];
 
   // Shared geometries (allocated ONCE)
   private decalGeo = new THREE.PlaneGeometry(0.16, 0.16);
-  private bloodDecalGeo = new THREE.PlaneGeometry(0.45, 0.45);
+  private bloodDecalGeo = new THREE.PlaneGeometry(0.58, 0.58);
   private tracerGeo = new THREE.CylinderGeometry(0.0028, 0.0018, 1, 5, 1, true);
   private brassGeo = new THREE.CylinderGeometry(0.0045, 0.0045, 0.022, 6);
   private hullGeo = new THREE.CylinderGeometry(0.009, 0.009, 0.036, 8);
   private grenadeGeo = new THREE.SphereGeometry(0.055, 8, 8);
+  private gibGeo = new THREE.DodecahedronGeometry(0.032, 0);
 
   // Shared materials (allocated ONCE — zero shader clones during combat!)
   private brassMat = new THREE.MeshStandardMaterial({ color: 0xd4aa45, metalness: 0.92, roughness: 0.25 });
   private hullMat = new THREE.MeshStandardMaterial({ color: 0xb02820, metalness: 0.2, roughness: 0.55 });
   private fragMat = new THREE.MeshStandardMaterial({ color: 0x3b4a34, metalness: 0.45, roughness: 0.55 });
   private flashMat = new THREE.MeshStandardMaterial({ color: 0x4b5159, metalness: 0.45, roughness: 0.55 });
+  private gibMat = new THREE.MeshStandardMaterial({ color: 0x5c0608, roughness: 0.16, metalness: 0.08 });
   private tracerMat = new THREE.MeshBasicMaterial({
     color: new THREE.Color(0xffb85c).multiplyScalar(2.4),
     transparent: true,
@@ -104,6 +127,7 @@ export class BallisticsSystem {
   private sparkMat: THREE.SpriteMaterial;
   private dustSmokeMat: THREE.SpriteMaterial;
   private bloodMistMat: THREE.SpriteMaterial;
+  private darkBloodMistMat: THREE.SpriteMaterial;
   private fireMat: THREE.SpriteMaterial;
   private blackSmokeMat: THREE.SpriteMaterial;
 
@@ -145,9 +169,16 @@ export class BallisticsSystem {
     });
     this.bloodMistMat = new THREE.SpriteMaterial({
       map: textures.smokeSprite,
-      color: 0x5c090b,
+      color: 0x6e080b,
       transparent: true,
-      opacity: 0.72,
+      opacity: 0.80,
+      depthWrite: false,
+    });
+    this.darkBloodMistMat = new THREE.SpriteMaterial({
+      map: textures.smokeSprite,
+      color: 0x320305,
+      transparent: true,
+      opacity: 0.86,
       depthWrite: false,
     });
     this.fireMat = new THREE.SpriteMaterial({
@@ -184,6 +215,9 @@ export class BallisticsSystem {
     this.hullCursor = 0;
     this.particles = [];
     this.particleCursor = 0;
+    this.bloodGibs = [];
+    this.bloodGibCursor = 0;
+    this.expandingPools = [];
     this.grenades = [];
     this.lightPool = [];
 
@@ -251,6 +285,23 @@ export class BallisticsSystem {
         active: false,
       });
     }
+
+    // 5. Fixed pool of glossy arterial droplets & gore chunks (zero runtime shader compiles!)
+    for (let i = 0; i < BLOOD_GIB_POOL_SIZE; i++) {
+      const gm = new THREE.Mesh(this.gibGeo, this.gibMat);
+      gm.visible = false;
+      gm.frustumCulled = false;
+      scene.add(gm);
+      this.bloodGibs.push({
+        mesh: gm,
+        vel: new THREE.Vector3(),
+        angVel: new THREE.Vector3(),
+        age: 0,
+        maxAge: 4.5,
+        bounced: false,
+        active: false,
+      });
+    }
   }
 
   /**
@@ -266,6 +317,7 @@ export class BallisticsSystem {
       this.hullMat,
       this.fragMat,
       this.flashMat,
+      this.gibMat,
     ];
     for (let i = 0; i < warmMats.length; i++) {
       const m = new THREE.Mesh(tmpGeo, warmMats[i]);
@@ -368,6 +420,7 @@ export class BallisticsSystem {
     this.decalCursor = (this.decalCursor + 1) % this.decals.length;
     recycled.geometry = geo;
     recycled.material = mat;
+    recycled.scale.set(1, 1, 1);
     recycled.visible = true;
     return recycled;
   }
@@ -398,16 +451,29 @@ export class BallisticsSystem {
   private tmpPos = new THREE.Vector3();
   private tmpVel = new THREE.Vector3();
 
-  spawnImpactFX(point: THREE.Vector3, normal: THREE.Vector3, material: SurfaceMaterial, isPlayerShot = true): void {
+  spawnImpactFX(
+    point: THREE.Vector3,
+    normal: THREE.Vector3,
+    material: SurfaceMaterial,
+    isPlayerShot = true,
+    allowDecal = true
+  ): void {
     if (material === 'flesh') {
-      this.spawnBloodMist(point, normal, 4);
+      this.spawnBloodMist(point, normal, 6);
+      if (isPlayerShot) {
+        this.sound.playImpact('flesh', point);
+      }
       return;
     }
 
-    const d = this.getOrCreateDecal(false);
-    d.position.copy(point).addScaledVector(normal, 0.012);
-    d.lookAt(this.tmpPos.copy(point).add(normal));
-    d.rotation.z = Math.random() * Math.PI * 2;
+    // NEVER spawn static world bullet-hole decals on moving entities (prevents floating decals in mid-air!)
+    if (allowDecal) {
+      const d = this.getOrCreateDecal(false);
+      d.position.copy(point).addScaledVector(normal, 0.012);
+      d.lookAt(this.tmpPos.copy(point).add(normal));
+      d.rotation.z = Math.random() * Math.PI * 2;
+      d.scale.set(1, 1, 1);
+    }
 
     const isSpark = material === 'metal';
     const count = isSpark ? 4 : 3;
@@ -435,23 +501,119 @@ export class BallisticsSystem {
     }
   }
 
-  spawnBloodMist(point: THREE.Vector3, normal: THREE.Vector3, count = 5): void {
+  spawnBloodMist(point: THREE.Vector3, normal: THREE.Vector3, count = 6): void {
     if (this.goreLevel === 'off') return;
-    const actualCount = this.goreLevel === 'low' ? Math.max(2, Math.floor(count * 0.5)) : count;
+    const actualCount = this.goreLevel === 'low' ? Math.max(2, Math.floor(count * 0.45)) : count;
     for (let i = 0; i < actualCount; i++) {
-      this.tmpVel.copy(normal).multiplyScalar(1.2 + Math.random() * 2.0);
-      this.tmpVel.x += (Math.random() - 0.5) * 1.8;
-      this.tmpVel.y += Math.random() * 1.1;
-      this.tmpVel.z += (Math.random() - 0.5) * 1.8;
-      this.spawnPooledParticle(point, this.tmpVel, this.bloodMistMat, 0.28, 0.34, 0.9);
+      this.tmpVel.copy(normal).multiplyScalar(1.3 + Math.random() * 2.4);
+      this.tmpVel.x += (Math.random() - 0.5) * 2.2;
+      this.tmpVel.y += Math.random() * 1.3;
+      this.tmpVel.z += (Math.random() - 0.5) * 2.2;
+      const mat = i % 2 === 0 ? this.bloodMistMat : this.darkBloodMistMat;
+      this.spawnPooledParticle(point, this.tmpVel, mat, 0.24 + Math.random() * 0.16, 0.36 + Math.random() * 0.16, 1.15);
+    }
+  }
+
+  /**
+   * High-impact arterial blood spray, flying glossy gore/droplet chunks, and
+   * static wall/floor exit-wound blood splatter decals behind the victim (never floating in mid-air).
+   */
+  spawnBloodBurst(
+    point: THREE.Vector3,
+    shotDir: THREE.Vector3,
+    headshot: boolean,
+    lethal: boolean,
+    physics?: PhysicsWorld
+  ): void {
+    if (this.goreLevel === 'off') return;
+    const scaleMult = this.goreLevel === 'low' ? 0.4 : 1.0;
+
+    // 1. Entry & exit arterial mist plumes
+    const exitMist = Math.max(2, Math.round((headshot ? 11 : lethal ? 9 : 5) * scaleMult));
+    for (let i = 0; i < exitMist; i++) {
+      const forward = i < exitMist * 0.65 ? 1 : -0.6;
+      this.tmpVel.copy(shotDir).multiplyScalar(forward * (1.8 + Math.random() * 3.4));
+      this.tmpVel.x += (Math.random() - 0.5) * 2.4;
+      this.tmpVel.y += 0.35 + Math.random() * 1.6;
+      this.tmpVel.z += (Math.random() - 0.5) * 2.4;
+      const mat = i % 3 === 0 ? this.darkBloodMistMat : this.bloodMistMat;
+      this.spawnPooledParticle(
+        point,
+        this.tmpVel,
+        mat,
+        (headshot ? 0.36 : 0.26) + Math.random() * 0.18,
+        0.38 + Math.random() * 0.22,
+        1.25
+      );
+    }
+
+    // 2. Ballistic blood droplets & gore chunks with gravity + floor bounce
+    if (this.bloodGibs.length > 0) {
+      const gibCount = Math.max(2, Math.round((headshot ? 13 : lethal ? 10 : 4) * scaleMult));
+      for (let i = 0; i < gibCount; i++) {
+        const g = this.bloodGibs[this.bloodGibCursor];
+        this.bloodGibCursor = (this.bloodGibCursor + 1) % this.bloodGibs.length;
+        g.mesh.position.copy(point);
+        g.mesh.position.x += (Math.random() - 0.5) * 0.14;
+        g.mesh.position.y += (Math.random() - 0.5) * 0.14;
+        g.mesh.position.z += (Math.random() - 0.5) * 0.14;
+        const chunkScale = (headshot || lethal) && i < 4 ? 0.85 + Math.random() * 0.95 : 0.42 + Math.random() * 0.48;
+        g.mesh.scale.set(chunkScale * (0.7 + Math.random() * 0.6), chunkScale * 0.8, chunkScale);
+        g.mesh.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
+        g.mesh.visible = true;
+
+        const dirSign = i % 4 === 0 ? -0.55 : 1.0;
+        g.vel
+          .copy(shotDir)
+          .multiplyScalar(dirSign * (2.6 + Math.random() * (headshot ? 5.6 : 4.0)));
+        g.vel.x += (Math.random() - 0.5) * 3.4;
+        g.vel.y += 1.2 + Math.random() * (headshot ? 3.2 : 2.1);
+        g.vel.z += (Math.random() - 0.5) * 3.4;
+        g.angVel.set((Math.random() - 0.5) * 18, (Math.random() - 0.5) * 18, (Math.random() - 0.5) * 18);
+        g.age = 0;
+        g.maxAge = 4.2 + Math.random() * 2.0;
+        g.bounced = false;
+        g.active = true;
+      }
+    }
+
+    // 3. Project exit-wound blood splatter onto STATIC walls or floor behind victim
+    if (physics) {
+      const backHit = physics.raycastWorld(point, shotDir, headshot ? 4.4 : 3.4);
+      if (backHit) {
+        const d = this.getOrCreateDecal(true);
+        d.position.copy(backHit.point).addScaledVector(backHit.normal, 0.016);
+        d.lookAt(this.tmpPos.copy(backHit.point).add(backHit.normal));
+        d.rotation.z = Math.random() * Math.PI * 2;
+        const splatScale = (headshot ? 1.15 : lethal ? 0.95 : 0.62) * (0.8 + Math.random() * 0.45);
+        d.scale.set(splatScale, splatScale, 1);
+      }
+      // Floor splatter directly beneath lethal/headshot impacts
+      if (headshot || lethal) {
+        const downHit = physics.raycastWorld(point, new THREE.Vector3(0, -1, 0), 3.0);
+        if (downHit) {
+          const d = this.getOrCreateDecal(true);
+          d.position.set(
+            downHit.point.x + (Math.random() - 0.5) * 0.45,
+            downHit.point.y + 0.018,
+            downHit.point.z + (Math.random() - 0.5) * 0.45
+          );
+          d.rotation.set(-Math.PI / 2, 0, Math.random() * Math.PI * 2);
+          const s = (headshot ? 1.1 : 0.85) * (0.85 + Math.random() * 0.4);
+          d.scale.set(s, s, 1);
+        }
+      }
     }
   }
 
   spawnBloodPool(pos: THREE.Vector3): void {
     if (this.goreLevel === 'off') return;
+    const targetScale = this.goreLevel === 'low' ? 0.85 : 1.55 + Math.random() * 0.45;
     const m = this.getOrCreateDecal(true);
     m.rotation.set(-Math.PI / 2, 0, Math.random() * Math.PI * 2);
-    m.position.set(pos.x, pos.y + 0.025, pos.z);
+    m.position.set(pos.x, pos.y + 0.022, pos.z);
+    m.scale.set(0.28, 0.28, 1);
+    this.expandingPools.push({ mesh: m, age: 0, maxAge: 1.55, targetScale });
   }
 
   spawnExplosionFX(pos: THREE.Vector3, playerPos: THREE.Vector3): void {
@@ -545,6 +707,48 @@ export class BallisticsSystem {
     // Update pooled shells
     this.updateShellPool(this.brassShells, dt);
     this.updateShellPool(this.hullShells, dt);
+
+    // Update pooled glossy blood droplets & gore chunks
+    for (let i = 0; i < this.bloodGibs.length; i++) {
+      const g = this.bloodGibs[i];
+      if (!g.active) continue;
+      g.age += dt;
+      if (g.age >= g.maxAge) {
+        g.active = false;
+        g.mesh.visible = false;
+        continue;
+      }
+      g.vel.y -= 15.0 * dt;
+      g.mesh.position.addScaledVector(g.vel, dt);
+      g.mesh.rotation.x += g.angVel.x * dt;
+      g.mesh.rotation.y += g.angVel.y * dt;
+      const floorY = physics.getSupportHeight(g.mesh.position.x, g.mesh.position.y + 0.25, g.mesh.position.z) ?? 0;
+      if (g.mesh.position.y <= floorY + 0.025) {
+        g.mesh.position.y = floorY + 0.025;
+        if (!g.bounced) {
+          g.bounced = true;
+          g.vel.y = Math.abs(g.vel.y) * 0.22;
+          g.vel.x *= 0.35;
+          g.vel.z *= 0.35;
+          g.angVel.multiplyScalar(0.25);
+        } else {
+          g.vel.set(0, 0, 0);
+          g.angVel.set(0, 0, 0);
+          g.mesh.scale.y = Math.max(0.18, g.mesh.scale.y * 0.85);
+        }
+      }
+    }
+
+    // Smoothly expand wet crimson death blood pools on the floor
+    for (let i = this.expandingPools.length - 1; i >= 0; i--) {
+      const ep = this.expandingPools[i];
+      ep.age += dt;
+      const t = Math.min(1, ep.age / ep.maxAge);
+      const ease = 1 - (1 - t) * (1 - t);
+      const s = 0.28 + (ep.targetScale - 0.28) * ease;
+      ep.mesh.scale.set(s, s, 1);
+      if (t >= 1) this.expandingPools.splice(i, 1);
+    }
 
     // Update pooled particles
     for (let i = 0; i < this.particles.length; i++) {

@@ -112,9 +112,11 @@ export function retargetClipWorld(
     if (tHips.parent) tHipsParentInv.copy(tHips.parent.matrixWorld).invert();
   }
 
-  // Sample source animation
+  // Sample source animation (LoopOnce + clampWhenFinished prevents final frame wrapping back to t=0!)
   const mixer = new THREE.AnimationMixer(srcRoot);
   const action = mixer.clipAction(srcClip);
+  action.setLoop(THREE.LoopOnce, 1);
+  action.clampWhenFinished = true;
   action.play();
 
   const frames = Math.max(2, Math.round(srcClip.duration * fps) + 1);
@@ -134,10 +136,11 @@ export function retargetClipWorld(
   const parentW = new THREE.Quaternion();
   const sW = new THREE.Quaternion();
 
+  const safeEnd = Math.max(0, srcClip.duration - 1e-4);
   for (let f = 0; f < frames; f++) {
-    const t = Math.min(srcClip.duration, (f / (frames - 1)) * srcClip.duration);
-    times[f] = t;
-    mixer.setTime(t);
+    const rawT = (f / (frames - 1)) * srcClip.duration;
+    times[f] = Math.min(srcClip.duration, rawT);
+    mixer.setTime(f === frames - 1 ? safeEnd : Math.min(safeEnd, rawT));
     srcRoot.updateMatrixWorld(true);
     solvedW.clear();
 

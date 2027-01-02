@@ -187,7 +187,8 @@ export class SettingsUI {
         ${selectRow('gp-diff', 'Default Bot Difficulty', 'Adjusts AI reaction time & burst accuracy.', [
           ['recruit', 'RECRUIT'], ['veteran', 'VETERAN'], ['tactical', 'TACTICAL'], ['nightmare', 'NIGHTMARE']
         ], s.gameplay.defaultDifficulty)}
-        ${selectRow('gp-gore', 'Gore & Blood Decals', 'Intensity of impact mist and floor pools.', [
+        ${toggleRow('gp-gore-toggle', 'Blood & Gore', 'Arterial spray, tissue chunks, wall/floor splatter & expanding blood pools.', s.gameplay.goreLevel !== 'off')}
+        ${selectRow('gp-gore', 'Gore Intensity', 'Adjust density of arterial mist, splatter decals, and gore chunks.', [
           ['off', 'OFF'], ['low', 'LOW'], ['high', 'HIGH']
         ], s.gameplay.goreLevel)}
         <div class="setting-row">
@@ -381,7 +382,17 @@ export class SettingsUI {
     bindSelect('gp-hm', (st, v) => { st.gameplay.hitmarkerStyle = v as any; });
     bindToggle('gp-dmg', (st) => st.gameplay.damageVignette, (st, v) => { st.gameplay.damageVignette = v; });
     bindSelect('gp-diff', (st, v) => { st.gameplay.defaultDifficulty = v as any; });
-    bindSelect('gp-gore', (st, v) => { st.gameplay.goreLevel = v as any; });
+    bindToggle(
+      'gp-gore-toggle',
+      (st) => st.gameplay.goreLevel !== 'off',
+      (st, v) => {
+        st.gameplay.goreLevel = v ? (st.gameplay.goreLevel === 'off' ? 'high' : st.gameplay.goreLevel) : 'off';
+      }
+    );
+    bindSelect('gp-gore', (st, v) => {
+      st.gameplay.goreLevel = v as any;
+      this.render(container, engine, this.onClose);
+    });
 
     container.querySelector('#gp-export')?.addEventListener('click', () => {
       StorageManager.exportSave(engine.settings, engine.profile);

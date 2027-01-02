@@ -121,6 +121,7 @@ export class GameEngine {
   // Menu camera mode (shifted slightly when Armory is open for hero turntable)
   public armoryFocus = false;
   public hudModalOpen = false;
+  public shopPaused = false;
   private hadPointerLockInMatch = false;
 
   constructor(canvas: HTMLCanvasElement) {
@@ -812,6 +813,7 @@ export class GameEngine {
 
   pauseMatch(): void {
     if (this.screen !== 'playing') return;
+    this.shopPaused = false;
     this.screen = 'paused';
     this.input.setGameplayActive(false);
     this.input.exitPointerLock();
@@ -819,12 +821,14 @@ export class GameEngine {
 
   resumeMatch(): void {
     if (this.screen !== 'paused') return;
+    this.shopPaused = false;
     this.screen = 'playing';
     this.input.setGameplayActive(true);
     this.input.requestPointerLock();
   }
 
   returnToMenu(): void {
+    this.shopPaused = false;
     this.screen = 'menu';
     this.input.setGameplayActive(false);
     this.input.exitPointerLock();
@@ -1054,8 +1058,12 @@ export class GameEngine {
         const rawDmg = stats.damage * falloff * zoneMult;
 
         this.ballistics.spawnTracer(origin.clone().addScaledVector(dir, 0.7), firstEnt.point);
-        this.ballistics.spawnImpactFX(firstEnt.point, shotDir.clone().negate(), zone === 'armor' ? 'metal' : 'flesh', true);
-        this.applyBulletToEntity(entityId, rawDmg, zone, dist, def.shortName, stats.suppressed, shotDir);
+        // allowDecal = false on moving entities so bullet holes NEVER float in mid-air!
+        this.ballistics.spawnImpactFX(firstEnt.point, shotDir.clone().negate(), zone === 'armor' ? 'metal' : 'flesh', true, false);
+        const killedEnt = this.applyBulletToEntity(entityId, rawDmg, zone, dist, def.shortName, stats.suppressed, shotDir);
+        if (zone !== 'armor') {
+          this.ballistics.spawnBloodBurst(firstEnt.point, shotDir, zone === 'head', killedEnt, this.physics);
+        }
       } else if (worldHit) {
         this.ballistics.spawnTracer(origin.clone().addScaledVector(dir, 0.7), worldHit.point);
         this.ballistics.spawnImpactFX(worldHit.point, worldHit.normal, worldHit.material, true);
@@ -1098,12 +1106,12 @@ export class GameEngine {
     weaponName: string,
     suppressed: boolean,
     hitDir?: THREE.Vector3
-  ): void {
+  ): boolean {
     // Check bots
     const bot = this.botAI.bots.find((b) => b.id === entityId);
     if (bot && bot.alive) {
-      if (this.currentConfig.mode === 'tdm' && bot.team === 'alpha') return; // no friendly fire
-      if (this.currentConfig.mode === 'zombies' && bot.team === 'alpha') return;
+      if (this.currentConfig.mode === 'tdm' && bot.team === 'alpha') return false; // no friendly fire
+      if (this.currentConfig.mode === 'zombies' && bot.team === 'alpha') return false;
       const killed = this.botAI.damageBot(bot, damage, zone, hitDir, zone === 'head', this.ballistics);
       this.sound.playHitmarker(zone === 'head', killed);
       this.profile.careerStats.damageDealt += Math.round(damage);
@@ -1114,7 +1122,7 @@ export class GameEngine {
         this.botAI.bots.find((b) => b.id === entityId)!.respawnTimer = 4.5;
         if (this.currentConfig.mode === 'tdm') this.alphaScore++;
       }
-      return;
+      return killed;
     }
 
     // Check zombies
@@ -1132,7 +1140,9 @@ export class GameEngine {
         this.zombiePoints += Math.round(z.pointsValue * (zone === 'head' ? 1.5 : 1) * (this.player.hasPerk('scavenger') ? 1.15 : 1));
         this.recordPlayerKill(z.archetype.toUpperCase(), 'zombie', weaponName, zone === 'head', distance, suppressed, true);
       }
+      return res.killed;
     }
+    return false;
   }
 
   private recordPlayerKill(
@@ -1236,6 +1246,7 @@ export class GameEngine {
       if (to.length() <= reach && to.normalize().dot(dir) > 0.45) {
         const r = this.zombieAI.damageZombie(z, 65, 'torso', this.ballistics, this.sound, dir, false);
         z.vel.addScaledVector(dir, 6.5);
+        this.ballistics.spawnBloodBurst(z.pos.clone().add(new THREE.Vector3(0, 1.15, 0)), dir, false, r.killed, this.physics);
         this.sound.playMeleeHit(true);
         this.sound.playHitmarker(false, r.killed);
         if (r.killed) {
@@ -1250,6 +1261,7 @@ export class GameEngine {
       const to = new THREE.Vector3().subVectors(b.pos.clone().add(new THREE.Vector3(0, 1.1, 0)), origin);
       if (to.length() <= reach && to.normalize().dot(dir) > 0.45) {
         const killed = this.botAI.damageBot(b, 85, 'torso', dir, false, this.ballistics);
+        this.ballistics.spawnBloodBurst(b.pos.clone().add(new THREE.Vector3(0, 1.15, 0)), dir, false, killed, this.physics);
         this.sound.playMeleeHit(true);
         this.sound.playHitmarker(false, killed);
         if (killed) {
@@ -1385,7 +1397,7 @@ export class GameEngine {
       return;
     }
 
-    if (this.screen === 'playing') {
+    if (this.screen === 'playing' && !this.shopPaused) {
       this.updateActiveMatch(dt);
     }
 
@@ -1416,7 +1428,7 @@ export class GameEngine {
       motionBlurX: this.player.lastTurnVelX * 0.55,
       motionBlurY: this.player.lastTurnVelY * 0.55,
       suppression: this.player.suppression,
-      bloodDrops: this.settings.bodycam.lensDroplets ? this.player.bloodDrops : 0,
+      bloodDrops: this.settings.bodycam.lensDroplets && this.settings.gameplay.goreLevel !== 'off' ? this.player.bloodDrops : 0,
       rainDrops: this.settings.bodycam.lensDroplets && this.activeMap?.hasRain && !zone.indoor ? 0.85 : 0,
       nvgMode,
       signalGlitch: this.signalGlitch,

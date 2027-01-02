@@ -55,6 +55,7 @@ export class ZombieAIController {
   private scene: THREE.Scene;
   private textures: TextureLibrary;
   private idCounter = 0;
+  private bossLight: THREE.PointLight | null = null;
 
   constructor(scene: THREE.Scene, textures: TextureLibrary) {
     this.scene = scene;
@@ -64,6 +65,11 @@ export class ZombieAIController {
   setScene(scene: THREE.Scene): void {
     this.scene = scene;
     this.zombies = [];
+    // Pre-allocate ONE persistent PointLight for Boss glow BEFORE renderer.compile()
+    // so spawning/despawning the Wave 5 Boss NEVER triggers a multi-second shader recompile freeze!
+    this.bossLight = new THREE.PointLight(0xff3818, 0, 11, 1.6);
+    this.bossLight.position.set(0, -100, 0);
+    scene.add(this.bossLight);
   }
 
   clearAll(): void {
@@ -173,6 +179,18 @@ export class ZombieAIController {
     allies: Array<{ id: string; pos: THREE.Vector3; alive: boolean }>,
     onAttackTarget: (targetId: string, isPlayer: boolean, damage: number, fromPos: THREE.Vector3) => void
   ): void {
+    // Update persistent pooled Boss PointLight without ever adding/removing scene lights
+    if (this.bossLight) {
+      const activeBoss = this.getActiveBoss();
+      if (activeBoss) {
+        this.bossLight.position.set(activeBoss.pos.x, activeBoss.pos.y + 1.65, activeBoss.pos.z);
+        this.bossLight.intensity = 5.5 + Math.sin(time * 7.5) * 0.8;
+      } else if (this.bossLight.intensity !== 0) {
+        this.bossLight.intensity = 0;
+        this.bossLight.position.set(0, -100, 0);
+      }
+    }
+
     for (let i = this.zombies.length - 1; i >= 0; i--) {
       const z = this.zombies[i];
       if (!z.alive) {

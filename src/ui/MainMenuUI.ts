@@ -23,7 +23,7 @@ export class MainMenuUI {
             <div class="brand-dot"></div>
             <div>
               <div class="brand-title">BODYCAM: <span>BLACKOUT</span></div>
-              <div class="mono muted" style="font-size:8.5px;letter-spacing:0.16em;white-space:nowrap;">AXON TACTICAL SIMULATION // BUILD 5.1</div>
+              <div class="mono muted" style="font-size:8.5px;letter-spacing:0.16em;white-space:nowrap;">AXON TACTICAL SIMULATION // BUILD 5.2</div>
             </div>
           </div>
 
