@@ -304,18 +304,28 @@ export function buildOperatorModel(
 
 let bossModelCounter = 0;
 
-/** Pre-warms boss death/hit retarget caches during match load so Wave 5/10 boss spawn has 0ms hitch. */
+/** Pre-warms boss retarget caches during match load so Wave 5/10 boss spawn has 0ms hitch. */
 export function prewarmBossModels(): void {
   const assets = AssetManager.get();
   const milSrc = assets.characters.get('soldier_mil');
   if (!milSrc) return;
-  const deathSrc = milSrc.animations.find((a) => a.name.toLowerCase() === 'death');
-  const hitSrc = milSrc.animations.find((a) => a.name.toLowerCase() === 'hit');
-  for (const bossId of ['boss_butcher', 'boss_patient0'] as const) {
+  const clipSpecs: Array<[string, boolean, boolean]> = [
+    ['idle', false, true],
+    ['walk', true, true],
+    ['run', true, true],
+    ['melee', false, true],
+    ['hit', false, true],
+    ['death', true, false],
+  ];
+  for (const bossId of ['boss_juggernaut', 'boss_heavy'] as const) {
     const bSrc = assets.characters.get(bossId);
     if (!bSrc) continue;
-    if (deathSrc) retargetMixamoClip(deathSrc, bSrc.scene, milSrc.scene, bossId, { hipsPosition: true, inPlace: false });
-    if (hitSrc) retargetMixamoClip(hitSrc, bSrc.scene, milSrc.scene, bossId, { hipsPosition: false, inPlace: true });
+    for (const [nm, hipsPosition, inPlace] of clipSpecs) {
+      const srcClip = milSrc.animations.find((a) => a.name.toLowerCase() === nm);
+      if (srcClip) {
+        retargetMixamoClip(srcClip, bSrc.scene, milSrc.scene, bossId, { hipsPosition, inPlace });
+      }
+    }
   }
 }
 
@@ -325,8 +335,19 @@ export function buildZombieModel(
   _textures: TextureLibrary
 ): ArticulatedCharacter {
   const assets = AssetManager.get();
+
+  // Use grounded photoreal tactical horror Boss models (Armored Juggernaut / Spec-Ops Heavy Enforcer)
+  let charId: 'zombie_hazmat' | 'boss_juggernaut' | 'boss_heavy' = 'zombie_hazmat';
+  if (archetype === 'boss') {
+    const pick = bossModelCounter++ % 2 === 0 ? 'boss_juggernaut' : 'boss_heavy';
+    if (assets.characters.has(pick)) charId = pick;
+    else if (assets.characters.has('boss_juggernaut')) charId = 'boss_juggernaut';
+    else if (assets.characters.has('boss_heavy')) charId = 'boss_heavy';
+  }
+  const isCustomBoss = charId !== 'zombie_hazmat';
+
   const height =
-    archetype === 'boss' ? 2.52 :
+    archetype === 'boss' ? (charId === 'boss_juggernaut' ? 2.28 : 2.08) :
     archetype === 'brute' ? 2.04 :
     archetype === 'sprinter' ? 1.66 : 1.76;
   const scale = height / 1.76;
@@ -344,23 +365,13 @@ export function buildZombieModel(
   muzzlePoint.position.set(0, 1.35 * scale, 0.35);
   bodyPivot.add(muzzlePoint);
 
-  // Use dedicated horror Boss models (The Butcher / Patient Zero) instead of recolored hazmat zombies!
-  let charId: 'zombie_hazmat' | 'boss_butcher' | 'boss_patient0' = 'zombie_hazmat';
-  if (archetype === 'boss') {
-    const pick = bossModelCounter++ % 2 === 0 ? 'boss_butcher' : 'boss_patient0';
-    if (assets.characters.has(pick)) charId = pick;
-    else if (assets.characters.has('boss_butcher')) charId = 'boss_butcher';
-    else if (assets.characters.has('boss_patient0')) charId = 'boss_patient0';
-  }
-  const isCustomBoss = charId !== 'zombie_hazmat';
-
   const zAsset = assets.cloneCharacter(charId);
   if (zAsset) {
     const model = zAsset.scene;
     normalizeAndGroundModel(model, height, 0);
 
     const tintHex =
-      archetype === 'boss' ? (isCustomBoss ? 0xd8d0cc : 0x7e342a) :
+      archetype === 'boss' ? (isCustomBoss ? 0xd2cec8 : 0x7e342a) :
       archetype === 'spitter' ? 0x5d8e46 :
       archetype === 'brute' ? 0x454c54 :
       archetype === 'sprinter' ? 0x8f9282 : 0x9c9480;
@@ -372,15 +383,24 @@ export function buildZombieModel(
       const cloned = mats.map((orig) => {
         const cm = (orig as THREE.MeshStandardMaterial).clone();
         cm.color = cm.color ? cm.color.clone().multiply(new THREE.Color(tintHex)) : new THREE.Color(tintHex);
-        cm.roughness = isCustomBoss ? 0.78 : 0.88;
-        cm.metalness = isCustomBoss ? 0.14 : 0.04;
-        cm.envMapIntensity = isCustomBoss ? 0.30 : 0.20;
-        if (archetype === 'boss') {
-          cm.emissive = new THREE.Color(isCustomBoss ? 0x1e0705 : 0x3a1008);
-          cm.emissiveIntensity = isCustomBoss ? 0.22 : 0.42;
-        } else if (archetype === 'spitter') {
-          cm.emissive = new THREE.Color(0x14300a);
-          cm.emissiveIntensity = 0.32;
+        if (isCustomBoss) {
+          // Grounded weathered ballistic armor & tactical fabric — ZERO arcade neon emissive glow!
+          cm.roughness = Math.max(0.58, cm.roughness ?? 0.72);
+          cm.metalness = Math.min(0.38, cm.metalness ?? 0.18);
+          cm.envMapIntensity = 0.34;
+          cm.emissive = new THREE.Color(0x000000);
+          cm.emissiveIntensity = 0;
+        } else {
+          cm.roughness = 0.88;
+          cm.metalness = 0.04;
+          cm.envMapIntensity = 0.20;
+          if (archetype === 'boss') {
+            cm.emissive = new THREE.Color(0x200806);
+            cm.emissiveIntensity = 0.18;
+          } else if (archetype === 'spitter') {
+            cm.emissive = new THREE.Color(0x14300a);
+            cm.emissiveIntensity = 0.32;
+          }
         }
         return cm;
       });
@@ -391,7 +411,7 @@ export function buildZombieModel(
 
     if (archetype === 'brute') model.scale.x *= 1.2;
     else if (archetype === 'sprinter') model.scale.x *= 0.86;
-    model.rotation.x = archetype === 'sprinter' ? 0.18 : archetype === 'walker' ? 0.04 : 0.03;
+    model.rotation.x = archetype === 'sprinter' ? 0.18 : archetype === 'walker' ? 0.04 : 0.02;
 
     if (!isCustomBoss) {
       const isSpecial = archetype === 'boss' || archetype === 'spitter';
@@ -414,50 +434,14 @@ export function buildZombieModel(
       }
     }
 
-    // NOTE: Boss red glow uses a pre-allocated pooled PointLight in ZombieAIController
+    // NOTE: Boss tactical accent light uses a pre-allocated pooled PointLight in ZombieAIController
     // so spawning/despawning a boss NEVER changes NUM_POINT_LIGHTS or freezes WebGL!
 
     const mixer = new THREE.AnimationMixer(model);
-    const findClip = (name: string) =>
-      zAsset.animations.find((c) => c.name.toLowerCase().includes(name.toLowerCase()));
-    const rawIdle = findClip('idle') ?? zAsset.animations[0];
-    const rawWalk = findClip('walk') ?? zAsset.animations[0];
-    const rawRun = isCustomBoss ? findClip('run') : undefined;
-    const rawAttack = (isCustomBoss ? findClip('attack') : findClip('skill')) ?? rawWalk;
-    const rawSpotted = findClip('enemyspotted') ?? rawIdle;
-
-    // Strip horizontal root-motion drift from native zombie/boss clips so walk/idle loop cleanly in place!
-    const getCachedInPlace = (key: string, clip: THREE.AnimationClip | undefined): THREE.AnimationClip | undefined => {
-      if (!clip) return undefined;
-      const ck = `${charId}_ip:${key}`;
-      const hit = retargetedClipCache.get(ck);
-      if (hit) return hit;
-      const ip = makeClipInPlace(clip, ck);
-      retargetedClipCache.set(ck, ip);
-      return ip;
-    };
-
-    const idleClip = getCachedInPlace('idle', rawIdle);
-    const walkClip = getCachedInPlace('walk', rawWalk);
-    const bossRunClip = getCachedInPlace('run', rawRun);
-    const attackClip = getCachedInPlace('attack', rawAttack);
-    const spottedClip = getCachedInPlace('spotted', rawSpotted);
-
-    const attackAct = attackClip ? mixer.clipAction(attackClip) : undefined;
-    if (attackAct) {
-      attackAct.setLoop(THREE.LoopOnce, 1);
-      attackAct.clampWhenFinished = false;
-    }
-    const spottedAct = spottedClip ? mixer.clipAction(spottedClip) : undefined;
-    if (spottedAct) {
-      spottedAct.setLoop(THREE.LoopOnce, 1);
-      spottedAct.clampWhenFinished = false;
-    }
-
-    // World-space retargeted Mixamo clips from soldier_mil onto zombie_hazmat / boss models (death, hit, sprint run!)
     const milSrc = assets.characters.get('soldier_mil') ?? null;
     const zSrc = assets.characters.get(charId) ?? null;
     const rigKey = isCustomBoss ? charId : 'zombie';
+
     const prepZRetarget = (
       nm: string,
       once: boolean,
@@ -477,45 +461,93 @@ export function buildZombieModel(
       return act;
     };
 
-    // Custom bosses use their native full-length `run` clip; standard sprinters layer retargeted run + zombie upper body
-    let runAct: THREE.AnimationAction | undefined;
-    if (bossRunClip) {
-      runAct = mixer.clipAction(bossRunClip);
-    } else if (milSrc && zSrc && walkClip) {
-      const ckRun = `${rigKey}_layered_run`;
-      let layeredRun = retargetedClipCache.get(ckRun);
-      if (!layeredRun) {
-        const runSrc = milSrc.animations.find((a) => a.name.toLowerCase() === 'run');
-        if (runSrc) {
-          const retargetedRun = retargetMixamoClip(runSrc, zSrc.scene, milSrc.scene, rigKey, {
-            hipsPosition: true,
-            inPlace: true,
-          });
-          if (retargetedRun.tracks.length >= 4) {
-            layeredRun = layerClips(retargetedRun, walkClip, ckRun);
-            retargetedClipCache.set(ckRun, layeredRun);
+    let actions: ArticulatedCharacter['actions'];
+    if (isCustomBoss) {
+      // Photoreal tactical armored bosses use full world-space retargeted humanoid locomotion, melee slam, hit & flat death!
+      const atk = prepZRetarget('melee', true, false, true);
+      if (atk) atk.clampWhenFinished = false;
+      const hit = prepZRetarget('hit', true, false, true);
+      if (hit) hit.clampWhenFinished = false;
+      actions = {
+        idle: prepZRetarget('idle', false, false, true),
+        walk: prepZRetarget('walk', false, true, true),
+        run: prepZRetarget('run', false, true, true),
+        attack: atk,
+        hit,
+        death: prepZRetarget('death', true, true, false),
+      };
+    } else {
+      const findClip = (name: string) =>
+        zAsset.animations.find((c) => c.name.toLowerCase().includes(name.toLowerCase()));
+      const rawIdle = findClip('idle') ?? zAsset.animations[0];
+      const rawWalk = findClip('walk') ?? zAsset.animations[0];
+      const rawAttack = findClip('skill') ?? rawWalk;
+      const rawSpotted = findClip('enemyspotted') ?? rawIdle;
+
+      const getCachedInPlace = (key: string, clip: THREE.AnimationClip | undefined): THREE.AnimationClip | undefined => {
+        if (!clip) return undefined;
+        const ck = `${charId}_ip:${key}`;
+        const hit = retargetedClipCache.get(ck);
+        if (hit) return hit;
+        const ip = makeClipInPlace(clip, ck);
+        retargetedClipCache.set(ck, ip);
+        return ip;
+      };
+
+      const idleClip = getCachedInPlace('idle', rawIdle);
+      const walkClip = getCachedInPlace('walk', rawWalk);
+      const attackClip = getCachedInPlace('attack', rawAttack);
+      const spottedClip = getCachedInPlace('spotted', rawSpotted);
+
+      const attackAct = attackClip ? mixer.clipAction(attackClip) : undefined;
+      if (attackAct) {
+        attackAct.setLoop(THREE.LoopOnce, 1);
+        attackAct.clampWhenFinished = false;
+      }
+      const spottedAct = spottedClip ? mixer.clipAction(spottedClip) : undefined;
+      if (spottedAct) {
+        spottedAct.setLoop(THREE.LoopOnce, 1);
+        spottedAct.clampWhenFinished = false;
+      }
+
+      let runAct: THREE.AnimationAction | undefined;
+      if (milSrc && zSrc && walkClip) {
+        const ckRun = `${rigKey}_layered_run`;
+        let layeredRun = retargetedClipCache.get(ckRun);
+        if (!layeredRun) {
+          const runSrc = milSrc.animations.find((a) => a.name.toLowerCase() === 'run');
+          if (runSrc) {
+            const retargetedRun = retargetMixamoClip(runSrc, zSrc.scene, milSrc.scene, rigKey, {
+              hipsPosition: true,
+              inPlace: true,
+            });
+            if (retargetedRun.tracks.length >= 4) {
+              layeredRun = layerClips(retargetedRun, walkClip, ckRun);
+              retargetedClipCache.set(ckRun, layeredRun);
+            }
           }
         }
+        runAct = layeredRun ? mixer.clipAction(layeredRun) : (walkClip ? mixer.clipAction(walkClip) : undefined);
+      } else {
+        runAct = walkClip ? mixer.clipAction(walkClip) : undefined;
       }
-      runAct = layeredRun ? mixer.clipAction(layeredRun) : (walkClip ? mixer.clipAction(walkClip) : undefined);
-    } else {
-      runAct = walkClip ? mixer.clipAction(walkClip) : undefined;
+
+      const hitAct = prepZRetarget('hit', true, false, true);
+      if (hitAct) hitAct.clampWhenFinished = false;
+
+      actions = {
+        idle: idleClip ? mixer.clipAction(idleClip) : undefined,
+        walk: walkClip ? mixer.clipAction(walkClip) : undefined,
+        run: runAct,
+        attack: attackAct,
+        spotted: spottedAct,
+        hit: hitAct,
+        death: prepZRetarget('death', true, true, false),
+        downed: prepZRetarget('downed', true, true, false),
+      };
     }
 
-    const hitAct = prepZRetarget('hit', true, false, true);
-    if (hitAct) hitAct.clampWhenFinished = false;
-
-    const actions = {
-      idle: idleClip ? mixer.clipAction(idleClip) : undefined,
-      walk: walkClip ? mixer.clipAction(walkClip) : undefined,
-      run: runAct,
-      attack: attackAct,
-      spotted: spottedAct,
-      hit: hitAct,
-      death: prepZRetarget('death', true, true, false),
-      downed: prepZRetarget('downed', true, true, false),
-    };
-    const startAction = actions.walk ?? actions.idle;
+    const startAction = actions?.walk ?? actions?.idle;
     if (startAction) {
       startAction.time = Math.random() * 2.5;
       startAction.play();

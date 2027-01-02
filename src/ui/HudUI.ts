@@ -265,7 +265,7 @@ export class HudUI {
         </div>
         ${boss ? `
           <div class="boss-bar">
-            <div class="eyebrow" style="color:var(--red);font-size:9px;">ABOMINATION JUGGERNAUT</div>
+            <div class="eyebrow" style="color:var(--red);font-size:9px;">ARMORED JUGGERNAUT // HVT</div>
             <div class="boss-bar-track"><div class="boss-bar-fill" style="width:${Math.max(0, Math.round((boss.hp / boss.maxHp) * 100))}%"></div></div>
           </div>
         ` : ''}
@@ -351,6 +351,7 @@ export class HudUI {
       .join('&nbsp;&nbsp;•&nbsp;&nbsp;');
 
     const scoped = engine.vm.scopeBlend > 0.05 && p.alive;
+    const isAcog = engine.vm.scopeType === 'acog';
     const scopeSvg = scoped
       ? engine.vm.scopeType === 'pso1'
         ? `<svg class="scope-reticle" viewBox="-200 -200 400 400" xmlns="http://www.w3.org/2000/svg">
@@ -366,26 +367,48 @@ export class HudUI {
             <line x1="-132" y1="108" x2="-48" y2="108" stroke="#080a0c" stroke-width="1.5"/>
             <text x="-132" y="122" fill="#182026" font-family="monospace" font-size="11" font-weight="700">1.7m</text>
           </svg>`
-        : `<svg class="scope-reticle" viewBox="-200 -200 400 400" xmlns="http://www.w3.org/2000/svg">
-            <line x1="-195" y1="0" x2="-12" y2="0" stroke="#080a0c" stroke-width="1.5"/>
-            <line x1="12" y1="0" x2="195" y2="0" stroke="#080a0c" stroke-width="1.5"/>
-            <line x1="0" y1="-195" x2="0" y2="-12" stroke="#080a0c" stroke-width="1.5"/>
-            <line x1="0" y1="12" x2="0" y2="195" stroke="#080a0c" stroke-width="1.5"/>
-            <line x1="-195" y1="0" x2="-142" y2="0" stroke="#080a0c" stroke-width="5.2"/>
-            <line x1="142" y1="0" x2="195" y2="0" stroke="#080a0c" stroke-width="5.2"/>
-            <line x1="0" y1="-195" x2="0" y2="-142" stroke="#080a0c" stroke-width="5.2"/>
-            <line x1="0" y1="142" x2="0" y2="195" stroke="#080a0c" stroke-width="5.2"/>
-            ${[-108,-78,-48,-24,24,48,78,108].map((t) => `<circle cx="${t}" cy="0" r="2.1" fill="#080a0c"/><circle cx="0" cy="${t}" r="2.1" fill="#080a0c"/>`).join('')}
-            ${[32,62,92,122].map((y, i) => `<line x1="${-(9 - i)}" y1="${y}" x2="${9 - i}" y2="${y}" stroke="#080a0c" stroke-width="1.4"/>`).join('')}
-            <circle cx="0" cy="0" r="2.6" fill="#ff2d20"/>
-          </svg>`
+        : isAcog
+          ? `<svg class="scope-reticle" viewBox="-200 -200 400 400" xmlns="http://www.w3.org/2000/svg">
+              <line x1="-195" y1="0" x2="-108" y2="0" stroke="#080a0c" stroke-width="4.4"/>
+              <line x1="108" y1="0" x2="195" y2="0" stroke="#080a0c" stroke-width="4.4"/>
+              <line x1="-108" y1="0" x2="-24" y2="0" stroke="#080a0c" stroke-width="1.6"/>
+              <line x1="24" y1="0" x2="108" y2="0" stroke="#080a0c" stroke-width="1.6"/>
+              <line x1="0" y1="14" x2="0" y2="152" stroke="#080a0c" stroke-width="1.7"/>
+              <line x1="0" y1="152" x2="0" y2="195" stroke="#080a0c" stroke-width="4.2"/>
+              <line x1="-18" y1="36" x2="18" y2="36" stroke="#080a0c" stroke-width="1.6"/>
+              <line x1="-13" y1="68" x2="13" y2="68" stroke="#080a0c" stroke-width="1.6"/>
+              <line x1="-9" y1="104" x2="9" y2="104" stroke="#080a0c" stroke-width="1.6"/>
+              <line x1="-6" y1="140" x2="6" y2="140" stroke="#080a0c" stroke-width="1.6"/>
+              <text x="23" y="40" fill="#0b0e12" font-family="monospace" font-size="10" font-weight="700">4</text>
+              <text x="18" y="72" fill="#0b0e12" font-family="monospace" font-size="10" font-weight="700">6</text>
+              <text x="14" y="108" fill="#0b0e12" font-family="monospace" font-size="10" font-weight="700">8</text>
+              ${[-84,-56,56,84].map((x) => `<line x1="${x}" y1="-5" x2="${x}" y2="5" stroke="#080a0c" stroke-width="1.4"/>`).join('')}
+              <polyline points="-11,13 0,0 11,13" fill="none" stroke="#ff3020" stroke-width="3.0" stroke-linejoin="miter" filter="drop-shadow(0 0 3px rgba(255,48,32,0.85))"/>
+              <line x1="0" y1="8" x2="0" y2="17" stroke="#ff3020" stroke-width="2.2"/>
+            </svg>`
+          : `<svg class="scope-reticle" viewBox="-200 -200 400 400" xmlns="http://www.w3.org/2000/svg">
+              <line x1="-195" y1="0" x2="-12" y2="0" stroke="#080a0c" stroke-width="1.5"/>
+              <line x1="12" y1="0" x2="195" y2="0" stroke="#080a0c" stroke-width="1.5"/>
+              <line x1="0" y1="-195" x2="0" y2="-12" stroke="#080a0c" stroke-width="1.5"/>
+              <line x1="0" y1="12" x2="0" y2="195" stroke="#080a0c" stroke-width="1.5"/>
+              <line x1="-195" y1="0" x2="-142" y2="0" stroke="#080a0c" stroke-width="5.2"/>
+              <line x1="142" y1="0" x2="195" y2="0" stroke="#080a0c" stroke-width="5.2"/>
+              <line x1="0" y1="-195" x2="0" y2="-142" stroke="#080a0c" stroke-width="5.2"/>
+              <line x1="0" y1="142" x2="0" y2="195" stroke="#080a0c" stroke-width="5.2"/>
+              ${[-108,-78,-48,-24,24,48,78,108].map((t) => `<circle cx="${t}" cy="0" r="2.1" fill="#080a0c"/><circle cx="0" cy="${t}" r="2.1" fill="#080a0c"/>`).join('')}
+              ${[32,62,92,122].map((y, i) => `<line x1="${-(9 - i)}" y1="${y}" x2="${9 - i}" y2="${y}" stroke="#080a0c" stroke-width="1.4"/>`).join('')}
+              <circle cx="0" cy="0" r="2.6" fill="#ff2d20"/>
+            </svg>`
       : '';
 
+    const scopeLabel =
+      engine.vm.scopeType === 'pso1' ? 'PSO-1 4×24' :
+      isAcog ? 'TA31 ACOG 4×32' : 'MIL-DOT FFP';
     const scopeHtml = scoped
-      ? `<div class="sniper-scope-surround" style="opacity:${engine.vm.scopeBlend.toFixed(3)};"></div>
-         <div class="scope-aperture" style="opacity:${engine.vm.scopeBlend.toFixed(3)};transform:translate(${(engine.vm.scopeSwayX * 1400).toFixed(1)}px, ${(engine.vm.scopeSwayY * 1400).toFixed(1)}px);">
+      ? `<div class="sniper-scope-surround ${isAcog ? 'acog' : ''}" style="opacity:${engine.vm.scopeBlend.toFixed(3)};"></div>
+         <div class="scope-aperture ${isAcog ? 'acog' : ''}" style="opacity:${engine.vm.scopeBlend.toFixed(3)};transform:translate(${(engine.vm.scopeSwayX * 1400).toFixed(1)}px, ${(engine.vm.scopeSwayY * 1400).toFixed(1)}px);">
            ${scopeSvg}
-           <div class="scope-readout">${engine.vm.currentZoom.toFixed(1)}× &nbsp;•&nbsp; ${engine.vm.scopeType === 'pso1' ? 'PSO-1 4×24' : 'MIL-DOT FFP'}</div>
+           <div class="scope-readout">${engine.vm.currentZoom.toFixed(1)}× &nbsp;•&nbsp; ${scopeLabel}</div>
          </div>`
       : '';
 

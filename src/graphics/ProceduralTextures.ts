@@ -31,6 +31,9 @@ export interface TextureLibrary {
   hazardStripe: THREE.CanvasTexture;
   bulletHoleDecal: THREE.CanvasTexture;
   bloodDecal: THREE.CanvasTexture;
+  bloodWallDripDecal: THREE.CanvasTexture;
+  bloodPoolNormal: THREE.CanvasTexture;
+  bloodSpraySprite: THREE.CanvasTexture;
   puddleAlpha: THREE.CanvasTexture;
   flashlightCookie: THREE.CanvasTexture;
   dustSprite: THREE.CanvasTexture;
@@ -183,19 +186,218 @@ function makeBulletHoleDecal(anisotropy: number): THREE.CanvasTexture {
 }
 
 function makeBloodDecal(anisotropy: number): THREE.CanvasTexture {
-  const [c, ctx] = makeCanvas(128);
-  for (let i = 0; i < 14; i++) {
-    const a = (i / 14) * Math.PI * 2 + Math.sin(i * 4.7) * 0.5;
-    const dist = i < 4 ? Math.random() * 14 : 12 + Math.random() * 32;
-    const rad = i < 4 ? 14 + Math.random() * 16 : 4 + Math.random() * 10;
-    const x = 64 + Math.cos(a) * dist;
-    const y = 64 + Math.sin(a) * dist;
-    const g = ctx.createRadialGradient(x, y, 0, x, y, rad);
-    g.addColorStop(0, 'rgba(92, 6, 8, 0.92)');
-    g.addColorStop(0.65, 'rgba(64, 4, 6, 0.72)');
-    g.addColorStop(1, 'rgba(40, 2, 4, 0)');
+  const S = 512;
+  const [c, ctx] = makeCanvas(S);
+  const cx = S * 0.5;
+  const cy = S * 0.5;
+  // Deterministic PRNG for organic photoreal arterial spatter
+  let seed = 13371;
+  const rnd = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+
+  // 1. Deep coagulated central pooling lobes (dark venous/arterial core + translucent hemoglobin rim)
+  for (let i = 0; i < 16; i++) {
+    const ang = rnd() * Math.PI * 2;
+    const dist = i < 4 ? rnd() * 24 : 18 + rnd() * 56;
+    const rad = i < 4 ? 54 + rnd() * 44 : 20 + rnd() * 34;
+    const x = cx + Math.cos(ang) * dist;
+    const y = cy + Math.sin(ang) * dist;
+    const g = ctx.createRadialGradient(x, y, rad * 0.08, x, y, rad);
+    g.addColorStop(0.0, 'rgba(32, 2, 4, 0.97)');
+    g.addColorStop(0.46, 'rgba(72, 4, 7, 0.93)');
+    g.addColorStop(0.78, 'rgba(104, 7, 10, 0.72)');
+    g.addColorStop(0.93, 'rgba(48, 3, 5, 0.42)');
+    g.addColorStop(1.0, 'rgba(28, 2, 3, 0)');
     ctx.fillStyle = g;
-    ctx.beginPath(); ctx.arc(x, y, rad, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath();
+    ctx.arc(x, y, rad, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 2. High-velocity radial capillary streaks & impact fingers
+  for (let i = 0; i < 38; i++) {
+    const ang = (i / 38) * Math.PI * 2 + (rnd() - 0.5) * 0.22;
+    const startR = 32 + rnd() * 30;
+    const len = 34 + rnd() * 120;
+    const w0 = 3.5 + rnd() * 7.5;
+    const w1 = 0.8 + rnd() * 2.2;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(ang);
+    const sg = ctx.createLinearGradient(startR, 0, startR + len, 0);
+    sg.addColorStop(0, 'rgba(62, 3, 6, 0.92)');
+    sg.addColorStop(0.65, 'rgba(92, 6, 9, 0.78)');
+    sg.addColorStop(1, 'rgba(45, 2, 4, 0)');
+    ctx.fillStyle = sg;
+    ctx.beginPath();
+    ctx.moveTo(startR, -w0);
+    ctx.quadraticCurveTo(startR + len * 0.55, -w1 * 1.4, startR + len, -w1 * 0.3);
+    ctx.lineTo(startR + len, w1 * 0.3);
+    ctx.quadraticCurveTo(startR + len * 0.55, w1 * 1.4, startR, w0);
+    ctx.closePath();
+    ctx.fill();
+    // Elongated teardrop tip at end of radial streak
+    if (rnd() > 0.35) {
+      const tipX = startR + len + 4 + rnd() * 14;
+      const tipR = 2.2 + rnd() * 4.5;
+      ctx.fillStyle = 'rgba(78, 5, 8, 0.86)';
+      ctx.beginPath();
+      ctx.ellipse(tipX, 0, tipR * 1.65, tipR * 0.8, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // 3. Fine arterial satellite micro-droplets scattered outward
+  for (let i = 0; i < 85; i++) {
+    const ang = rnd() * Math.PI * 2;
+    const dist = 75 + rnd() * 165;
+    const r = 1.4 + rnd() * 4.2;
+    const x = cx + Math.cos(ang) * dist;
+    const y = cy + Math.sin(ang) * dist;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(ang);
+    ctx.fillStyle = `rgba(${52 + Math.floor(rnd() * 46)}, 4, 6, ${0.58 + rnd() * 0.36})`;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, r * (1.2 + rnd() * 0.9), r * 0.78, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  return finalizeTexture(c, true, anisotropy, false);
+}
+
+function makeBloodWallDripDecal(anisotropy: number): THREE.CanvasTexture {
+  const S = 512;
+  const [c, ctx] = makeCanvas(S);
+  const cx = S * 0.5;
+  const cy = S * 0.30; // Upper-center exit-wound splatter with gravity drips running straight down!
+  let seed = 48271;
+  const rnd = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+
+  // Impact spatter cluster in upper third
+  for (let i = 0; i < 14; i++) {
+    const ang = rnd() * Math.PI * 2;
+    const dist = i < 4 ? rnd() * 18 : 16 + rnd() * 64;
+    const rad = i < 4 ? 38 + rnd() * 28 : 12 + rnd() * 24;
+    const x = cx + Math.cos(ang) * dist * 1.15;
+    const y = cy + Math.sin(ang) * dist * 0.85;
+    const g = ctx.createRadialGradient(x, y, 2, x, y, rad);
+    g.addColorStop(0, 'rgba(36, 2, 4, 0.96)');
+    g.addColorStop(0.55, 'rgba(84, 5, 8, 0.88)');
+    g.addColorStop(0.88, 'rgba(52, 3, 5, 0.45)');
+    g.addColorStop(1, 'rgba(30, 2, 3, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x, y, rad, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // High-velocity mist speckles around upper impact
+  for (let i = 0; i < 70; i++) {
+    const ang = rnd() * Math.PI * 2;
+    const dist = 36 + rnd() * 145;
+    const x = cx + Math.cos(ang) * dist;
+    const y = cy + Math.sin(ang) * dist * 0.72;
+    if (y < 14 || y > S - 14 || x < 14 || x > S - 14) continue;
+    const r = 1.5 + rnd() * 4.5;
+    ctx.fillStyle = `rgba(${56 + Math.floor(rnd() * 44)}, 4, 6, ${0.55 + rnd() * 0.38})`;
+    ctx.beginPath();
+    ctx.ellipse(x, y, r * 1.3, r * 0.85, ang, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Gravity-pulled wet vertical blood drip rivulets with bulbous tear tips
+  const drips = 11;
+  for (let i = 0; i < drips; i++) {
+    const x0 = cx + (rnd() - 0.5) * 165;
+    const y0 = cy + (rnd() - 0.35) * 58;
+    const len = 95 + rnd() * 210;
+    const w = 2.6 + rnd() * 4.8;
+    const grad = ctx.createLinearGradient(x0, y0, x0, Math.min(S - 12, y0 + len));
+    grad.addColorStop(0, 'rgba(42, 2, 4, 0.94)');
+    grad.addColorStop(0.75, 'rgba(82, 5, 8, 0.88)');
+    grad.addColorStop(1, 'rgba(46, 2, 4, 0.92)');
+    ctx.strokeStyle = grad;
+    ctx.lineWidth = w;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    const sway1 = (rnd() - 0.5) * 9;
+    const sway2 = (rnd() - 0.5) * 8;
+    const endY = Math.min(S - 16, y0 + len);
+    ctx.bezierCurveTo(x0 + sway1, y0 + len * 0.35, x0 + sway2, y0 + len * 0.72, x0 + sway2 * 0.5, endY);
+    ctx.stroke();
+
+    // Thick glossy bead at drip tip
+    ctx.fillStyle = 'rgba(48, 3, 5, 0.96)';
+    ctx.beginPath();
+    ctx.ellipse(x0 + sway2 * 0.5, endY, w * 0.82, w * 1.15, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  return finalizeTexture(c, true, anisotropy, false);
+}
+
+function makeBloodPoolNormal(anisotropy: number): THREE.CanvasTexture {
+  const S = 256;
+  const height = new Float32Array(S * S);
+  for (let y = 0; y < S; y++) {
+    const v = y / S;
+    const dy = (v - 0.5) * 2.0;
+    for (let x = 0; x < S; x++) {
+      const u = x / S;
+      const dx = (u - 0.5) * 2.0;
+      const r = Math.sqrt(dx * dx + dy * dy);
+      // Raised glossy liquid meniscus ridge + subtle organic viscosity ripples
+      const n1 = tileableFbm(u, v, 5, 3, 911);
+      const n2 = tileableFbm(u, v, 14, 2, 977);
+      const dome = Math.max(0, 1.0 - r * r * 1.15);
+      const meniscus = Math.exp(-Math.pow((r - 0.62) * 5.2, 2)) * 0.24;
+      height[y * S + x] = dome * 0.45 + meniscus + (n1 - 0.5) * 0.26 + (n2 - 0.5) * 0.08;
+    }
+  }
+  return finalizeTexture(heightToNormalCanvas(height, S, 2.2), false, anisotropy, false);
+}
+
+function makeBloodSpraySprite(anisotropy: number): THREE.CanvasTexture {
+  const S = 256;
+  const [c, ctx] = makeCanvas(S);
+  let seed = 7919;
+  const rnd = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+
+  // Fine hemorrhagic vapor core (subtle, NOT an opaque cartoon cloud!)
+  const cg = ctx.createRadialGradient(128, 128, 4, 128, 128, 92);
+  cg.addColorStop(0, 'rgba(98, 7, 10, 0.52)');
+  cg.addColorStop(0.45, 'rgba(72, 4, 6, 0.28)');
+  cg.addColorStop(1, 'rgba(40, 2, 4, 0)');
+  ctx.fillStyle = cg;
+  ctx.fillRect(0, 0, S, S);
+
+  // Sharp dense arterial micro-droplets & velocity streaks
+  for (let i = 0; i < 64; i++) {
+    const ang = rnd() * Math.PI * 2;
+    const dist = Math.pow(rnd(), 0.72) * 102;
+    const x = 128 + Math.cos(ang) * dist;
+    const y = 128 + Math.sin(ang) * dist;
+    const r = 1.6 + rnd() * 5.6 * (1 - dist / 128);
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(ang);
+    ctx.fillStyle = `rgba(${78 + Math.floor(rnd() * 56)}, 6, 9, ${0.65 + rnd() * 0.35})`;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, r * (1.1 + rnd() * 1.3), r * 0.72, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
   }
   return finalizeTexture(c, true, anisotropy, false);
 }
@@ -295,6 +497,9 @@ export function getTextureLibrary(maxAnisotropy = 8): TextureLibrary {
     hazardStripe: makeHazardStripe(aniso),
     bulletHoleDecal: makeBulletHoleDecal(aniso),
     bloodDecal: makeBloodDecal(aniso),
+    bloodWallDripDecal: makeBloodWallDripDecal(aniso),
+    bloodPoolNormal: makeBloodPoolNormal(aniso),
+    bloodSpraySprite: makeBloodSpraySprite(aniso),
     puddleAlpha: makePuddleAlpha(aniso),
     flashlightCookie: makeFlashlightCookie(aniso),
     dustSprite: makeSoftSprite(aniso, '220,224,230', 0.42),

@@ -162,12 +162,26 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
     col = max(col + (col - blur) * uSharpness * sMask, vec3(0.0));
   }
 
-  // Edge-weighted organic peripheral blood vignette/stain (NEVER paints hollow grid rings in mid-screen!)
+  // Photoreal peripheral arterial lens spatter + translucent glossy droplets on outer glass (center aim stays 100% clear!)
   if (uBloodDrops > 0.01) {
-    float bloodEdge = smoothstep(0.32, 0.68, length(dUv - 0.5));
-    float bn = 0.65 + 0.35 * sin(dUv.x * 19.0 + sin(dUv.y * 13.0) * 1.6) * cos(dUv.y * 15.0 + dUv.x * 7.0);
-    float bAmt = clamp(bloodEdge * uBloodDrops * bn * 0.62, 0.0, 0.58);
-    col = mix(col, vec3(0.34, 0.02, 0.02), bAmt);
+    float rDist = length(dUv - 0.5);
+    float bloodEdge = smoothstep(0.28, 0.68, rDist);
+    float bn = 0.62 + 0.38 * sin(dUv.x * 19.0 + sin(dUv.y * 13.0) * 1.6) * cos(dUv.y * 15.0 + dUv.x * 7.0);
+    // Organic scattered arterial lens beads along outer rim with subtle gravity tail
+    vec2 gUv = dUv * vec2(7.5, 4.5);
+    vec2 gId = floor(gUv);
+    vec2 gF = fract(gUv) - 0.5;
+    float h = bcHash(gId + 19.7);
+    vec2 dropC = vec2((bcHash(gId + 3.1) - 0.5) * 0.52, (bcHash(gId + 8.4) - 0.5) * 0.44);
+    vec2 dd = gF - dropC;
+    float dropR = length(dd * vec2(1.15, 0.72));
+    float rad = 0.07 + h * 0.11;
+    float bead = smoothstep(rad, rad * 0.32, dropR) * step(1.0 - uBloodDrops * 0.55, h) * smoothstep(0.22, 0.44, rDist);
+    float bAmt = clamp(bloodEdge * uBloodDrops * bn * 0.52 + bead * 0.74, 0.0, 0.78);
+    vec3 bloodCol = mix(vec3(0.28, 0.015, 0.018), vec3(0.14, 0.008, 0.010), bead * 0.65);
+    // Subtle glossy wet meniscus glint on upper-left edge of arterial lens beads
+    float glint = smoothstep(rad * 0.55, rad * 0.12, length((dd - vec2(-rad * 0.22, rad * 0.22)) * 1.5)) * bead * 0.22;
+    col = mix(col, bloodCol, bAmt) + vec3(0.45, 0.08, 0.08) * glint;
   }
 
   float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));

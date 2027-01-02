@@ -1,5 +1,6 @@
 import { GameEngine } from '../modes/GameEngine';
 import { GameModeId, MapId } from '../types/game';
+import { WEAPONS } from '../data/weaponsData';
 import { getRankFromXp } from '../data/ranksData';
 import { CONTRACTS, PERKS } from '../data/attachmentsData';
 import { ArmoryShopUI } from './ArmoryShopUI';
@@ -23,7 +24,7 @@ export class MainMenuUI {
             <div class="brand-dot"></div>
             <div>
               <div class="brand-title">BODYCAM: <span>BLACKOUT</span></div>
-              <div class="mono muted" style="font-size:8.5px;letter-spacing:0.16em;white-space:nowrap;">AXON TACTICAL SIMULATION // BUILD 5.4</div>
+              <div class="mono muted" style="font-size:8.5px;letter-spacing:0.16em;white-space:nowrap;">AXON TACTICAL SIMULATION // BUILD 5.5</div>
             </div>
           </div>
 
@@ -101,7 +102,7 @@ export class MainMenuUI {
           <div class="eyebrow">● LIVE BODYCAM FEED // OPTICS CALIBRATED</div>
           <h1>RAW.<br/>UNFILTERED.<br/><span style="color:var(--amber);">TACTICAL.</span></h1>
           <p>
-            Hyper-realistic chest-rig perspective with Brown-Conrady fisheye optics, real-time N8AO contact shadows, dynamic auto-exposure, free-aim deadzone, 10 customizable weapons, mic-clipped spatial gunfire, and tactical AI squads.
+            Hyper-realistic chest-rig perspective with Brown-Conrady fisheye optics, real-time N8AO contact shadows, dynamic auto-exposure, free-aim deadzone, ${WEAPONS.length} customizable weapons, mic-clipped spatial gunfire, and tactical AI squads.
           </p>
         </div>
 
@@ -342,7 +343,7 @@ export class MainMenuUI {
           ${tile('ZOMBIE KILLS', st.zombieKills, 'var(--amber)')}
           ${tile('HIGHEST WAVE', `WAVE ${st.highestWave}`, 'var(--red)')}
           ${tile('BOSSES SLAIN', st.bossKills, 'var(--red)')}
-          ${tile('WEAPONS OWNED', `${engine.profile.unlockedWeapons.length} / 14`, 'var(--cyan)')}
+          ${tile('WEAPONS OWNED', `${engine.profile.unlockedWeapons.length} / ${WEAPONS.length}`, 'var(--cyan)')}
           ${tile('SUPPRESSED KILLS', st.suppressedKills)}
           ${tile('LONGSHOTS (30M+)', st.longshotKills)}
         </div>

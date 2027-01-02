@@ -563,7 +563,8 @@ export class GameEngine {
     const rawSize = new THREE.Vector3();
     rawBox.getSize(rawSize);
     const maxDim = Math.max(0.15, rawSize.x, rawSize.y, rawSize.z);
-    const s = 0.62 / maxDim;
+    const isPistolFit = def.archetype.startsWith('pistol');
+    const s = (isPistolFit ? 0.48 : 0.62) / maxDim;
     built.root.scale.setScalar(s);
     built.root.updateMatrixWorld(true);
 
@@ -1119,7 +1120,14 @@ export class GameEngine {
         this.ballistics.spawnImpactFX(firstEnt.point, shotDir.clone().negate(), zone === 'armor' ? 'metal' : 'flesh', true, false);
         const killedEnt = this.applyBulletToEntity(entityId, rawDmg, zone, dist, def.shortName, stats.suppressed, shotDir);
         if (zone !== 'armor') {
-          this.ballistics.spawnBloodBurst(firstEnt.point, shotDir, zone === 'head', killedEnt, this.physics);
+          const heavyImpact =
+            def.caliber === '12ga' || def.caliber === '338' || def.caliber === '50ae' || def.caliber === '357mag';
+          this.ballistics.spawnBloodBurst(firstEnt.point, shotDir, zone === 'head', killedEnt, this.physics, heavyImpact);
+          // Point-blank CQB (<3.5m) splashes arterial droplets onto bodycam lens!
+          if (dist < 3.5 && this.settings.gameplay.goreLevel !== 'off') {
+            const cqbSplash = (1 - dist / 3.5) * (zone === 'head' || killedEnt ? 0.42 : 0.22);
+            this.player.bloodDrops = Math.min(1, this.player.bloodDrops + cqbSplash);
+          }
         }
       } else if (worldHit) {
         this.ballistics.spawnTracer(origin.clone().addScaledVector(dir, 0.7), worldHit.point);
@@ -1276,6 +1284,8 @@ export class GameEngine {
       if (d < radius) {
         const dmg = (1 - d / radius) * 180;
         if (this.botAI.damageBot(b, dmg, 'torso', undefined, false, this.ballistics)) {
+          const blastDir = b.pos.clone().sub(pos).normalize();
+          this.ballistics.spawnBloodBurst(b.pos.clone().add(new THREE.Vector3(0, 1.1, 0)), blastDir, false, true, this.physics, true);
           this.recordPlayerKill(b.name, b.team, type === 'barrel' ? 'EXPLOSION' : 'M67 FRAG', false, d, false, false);
           if (this.currentConfig.mode === 'tdm' && b.team !== 'alpha') this.alphaScore++;
         }
@@ -1288,6 +1298,8 @@ export class GameEngine {
         const dmg = (1 - d / radius) * 260;
         const r = this.zombieAI.damageZombie(z, dmg, 'torso', this.ballistics, this.sound);
         if (r.killed) {
+          const blastDir = z.pos.clone().sub(pos).normalize();
+          this.ballistics.spawnBloodBurst(z.pos.clone().add(new THREE.Vector3(0, 1.1, 0)), blastDir, false, true, this.physics, true);
           this.zombiePoints += z.pointsValue;
           this.recordPlayerKill(z.archetype.toUpperCase(), 'zombie', type === 'barrel' ? 'EXPLOSION' : 'M67 FRAG', false, d, false, true);
         }
@@ -1303,7 +1315,10 @@ export class GameEngine {
       if (to.length() <= reach && to.normalize().dot(dir) > 0.45) {
         const r = this.zombieAI.damageZombie(z, 65, 'torso', this.ballistics, this.sound, dir, false);
         z.vel.addScaledVector(dir, 6.5);
-        this.ballistics.spawnBloodBurst(z.pos.clone().add(new THREE.Vector3(0, 1.15, 0)), dir, false, r.killed, this.physics);
+        this.ballistics.spawnBloodBurst(z.pos.clone().add(new THREE.Vector3(0, 1.15, 0)), dir, false, r.killed, this.physics, true);
+        if (this.settings.gameplay.goreLevel !== 'off') {
+          this.player.bloodDrops = Math.min(1, this.player.bloodDrops + 0.36);
+        }
         this.sound.playMeleeHit(true);
         this.sound.playHitmarker(false, r.killed);
         if (r.killed) {
@@ -1318,7 +1333,10 @@ export class GameEngine {
       const to = new THREE.Vector3().subVectors(b.pos.clone().add(new THREE.Vector3(0, 1.1, 0)), origin);
       if (to.length() <= reach && to.normalize().dot(dir) > 0.45) {
         const killed = this.botAI.damageBot(b, 85, 'torso', dir, false, this.ballistics);
-        this.ballistics.spawnBloodBurst(b.pos.clone().add(new THREE.Vector3(0, 1.15, 0)), dir, false, killed, this.physics);
+        this.ballistics.spawnBloodBurst(b.pos.clone().add(new THREE.Vector3(0, 1.15, 0)), dir, false, killed, this.physics, true);
+        if (this.settings.gameplay.goreLevel !== 'off') {
+          this.player.bloodDrops = Math.min(1, this.player.bloodDrops + 0.32);
+        }
         this.sound.playMeleeHit(true);
         this.sound.playHitmarker(false, killed);
         if (killed) {

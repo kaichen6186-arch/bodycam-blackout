@@ -1031,6 +1031,12 @@ select:focus, input[type="text"]:focus {
   mask-image: radial-gradient(circle min(39vh, 39vw) at 50% 50%, transparent 0%, transparent 94%, black 98%, black 100%);
 }
 
+.sniper-scope-surround.acog {
+  background: rgba(2, 3, 5, 0.94);
+  -webkit-mask-image: radial-gradient(circle min(43vh, 43vw) at 50% 50%, transparent 0%, transparent 93%, black 98%, black 100%);
+  mask-image: radial-gradient(circle min(43vh, 43vw) at 50% 50%, transparent 0%, transparent 93%, black 98%, black 100%);
+}
+
 .scope-aperture {
   position: fixed;
   top: 50%;
@@ -1046,6 +1052,14 @@ select:focus, input[type="text"]:focus {
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+.scope-aperture.acog {
+  width: min(86vh, 86vw);
+  height: min(86vh, 86vw);
+  margin-left: calc(min(86vh, 86vw) / -2);
+  margin-top: calc(min(86vh, 86vw) / -2);
+  box-shadow: inset 0 0 36px 12px rgba(0, 0, 0, 0.88), 0 0 0 4px rgba(12, 14, 18, 0.96);
 }
 
 .scope-reticle {

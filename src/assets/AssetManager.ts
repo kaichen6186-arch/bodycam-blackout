@@ -465,7 +465,7 @@ export class AssetManager {
   }
 
   cloneCharacter(
-    id: 'soldier' | 'soldier_mil' | 'soldier_tac' | 'zombie_hazmat' | 'boss_butcher' | 'boss_patient0'
+    id: 'soldier' | 'soldier_mil' | 'soldier_tac' | 'zombie_hazmat' | 'boss_juggernaut' | 'boss_heavy'
   ): LoadedCharacterAsset | null {
     const src = this.characters.get(id);
     if (!src) return null;

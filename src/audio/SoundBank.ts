@@ -17,8 +17,9 @@ interface CaliberAcoustic {
 
 const CALIBER_PROFILE: Record<Caliber, CaliberAcoustic> = {
   '9mm':   { punchFreq: 165, punchEnd: 46, punchGain: 0.72, crackFreq: 2100, crackQ: 1.0, crackDur: 0.065, tailFreq: 720,  tailDur: 0.22, boltDelay: 0.045, gain: 0.78 },
-  '45acp': { punchFreq: 140, punchEnd: 38, punchGain: 0.88, crackFreq: 1650, crackQ: 0.9, crackDur: 0.08,  tailFreq: 620,  tailDur: 0.26, boltDelay: 0.055, gain: 0.88 },
-  '50ae':  { punchFreq: 120, punchEnd: 28, punchGain: 1.15, crackFreq: 1500, crackQ: 0.7, crackDur: 0.13,  tailFreq: 560,  tailDur: 0.42, boltDelay: 0.075, gain: 1.18 },
+  '45acp':  { punchFreq: 140, punchEnd: 38, punchGain: 0.88, crackFreq: 1650, crackQ: 0.9, crackDur: 0.08,  tailFreq: 620,  tailDur: 0.26, boltDelay: 0.055, gain: 0.88 },
+  '357mag': { punchFreq: 128, punchEnd: 32, punchGain: 1.06, crackFreq: 1850, crackQ: 0.78, crackDur: 0.11, tailFreq: 610,  tailDur: 0.36, boltDelay: 0.068, gain: 1.08 },
+  '50ae':   { punchFreq: 120, punchEnd: 28, punchGain: 1.15, crackFreq: 1500, crackQ: 0.7, crackDur: 0.13,  tailFreq: 560,  tailDur: 0.42, boltDelay: 0.075, gain: 1.18 },
   '46mm':  { punchFreq: 195, punchEnd: 58, punchGain: 0.62, crackFreq: 2600, crackQ: 1.2, crackDur: 0.05,  tailFreq: 950,  tailDur: 0.17, boltDelay: 0.032, gain: 0.7 },
   '556':   { punchFreq: 155, punchEnd: 36, punchGain: 0.92, crackFreq: 2400, crackQ: 0.85, crackDur: 0.09, tailFreq: 860,  tailDur: 0.34, boltDelay: 0.048, gain: 0.98 },
   '545':   { punchFreq: 145, punchEnd: 34, punchGain: 0.98, crackFreq: 2150, crackQ: 0.85, crackDur: 0.095,tailFreq: 760,  tailDur: 0.36, boltDelay: 0.052, gain: 1.02 },
@@ -116,6 +117,7 @@ export class SoundBank {
     switch (caliber) {
       case '9mm': return 'pistol_9mm';
       case '45acp':
+      case '357mag':
       case '50ae': return 'pistol_1911';
       case '46mm': return 'smg_m45';
       case '545':
@@ -144,7 +146,7 @@ export class SoundBank {
     const vol = (isPlayer ? 1.0 : 0.72) * p.gain * soundMult * (suppressed ? 0.58 : 1.0);
 
     // Real studio-recorded CC0 firearm WAV sample
-    const baseRate = caliber === '50ae' ? 0.82 : caliber === '46mm' ? 1.15 : caliber === '762' ? 0.88 : 1.0;
+    const baseRate = caliber === '50ae' ? 0.80 : caliber === '357mag' ? 0.88 : caliber === '46mm' ? 1.15 : caliber === '762' ? 0.88 : 1.0;
     const played = this.playSample(this.getSampleKeyForCaliber(caliber), out, {
       gain: vol * (suppressed ? 0.44 : 0.94),
       rateMin: baseRate * 0.96,

@@ -49,7 +49,7 @@ export class ViewmodelController {
   // Transitions & states
   public adsAmount = 0; // 0 hip -> 1 full ADS
   public scopeBlend = 0; // 0 unscoped -> 1 full optical scope overlay
-  public scopeType: 'none' | 'mildot' | 'pso1' = 'none';
+  public scopeType: 'none' | 'mildot' | 'pso1' | 'acog' = 'none';
   public scopeSwayX = 0;
   public scopeSwayY = 0;
   public currentZoom = 1;
@@ -351,17 +351,17 @@ export class ViewmodelController {
     this.freeAimX = damp(this.freeAimX, 0, state.isAds ? 18 : 11, dt);
     this.freeAimY = damp(this.freeAimY, 0, state.isAds ? 18 : 11, dt);
 
-    // Sniper optical scope overlay transition (hides 3D scope tube when eye reaches lens!)
+    // Magnified optical scope overlay transition (hides 3D scope tube cleanly before bezel obscures camera!)
     this.scopeType = this.currentModel.scopeType;
     const scopeTarget =
       this.scopeType !== 'none' &&
-      this.adsAmount > 0.62 &&
+      this.adsAmount > 0.50 &&
       this.boltActionTimer <= 0.15 &&
       !state.reloading
         ? 1
         : 0;
-    this.scopeBlend = damp(this.scopeBlend, scopeTarget, 22, dt);
-    this.mountGroup.visible = this.scopeBlend < 0.55;
+    this.scopeBlend = damp(this.scopeBlend, scopeTarget, 26, dt);
+    this.mountGroup.visible = this.scopeBlend < 0.50;
     this.scopeSwayX = Math.sin(this.bobPhase * 0.7) * 0.004 + this.recoilRot.y.value * 0.08;
     this.scopeSwayY = Math.cos(this.bobPhase * 1.1) * 0.003 - this.recoilRot.x.value * 0.08;
 

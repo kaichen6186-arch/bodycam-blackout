@@ -2,7 +2,7 @@ export type WeaponCategory = 'pistol' | 'smg' | 'rifle' | 'shotgun' | 'heavy';
 export type FireMode = 'semi' | 'burst' | 'auto';
 export type AttachmentSlot = 'optic' | 'muzzle' | 'underbarrel' | 'magazine';
 export type WeaponSlot = 'primary' | 'secondary';
-export type Caliber = '9mm' | '45acp' | '50ae' | '46mm' | '556' | '545' | '762' | '9x39' | '12ga' | '338';
+export type Caliber = '9mm' | '45acp' | '357mag' | '50ae' | '46mm' | '556' | '545' | '762' | '9x39' | '12ga' | '338';
 
 export type WeaponArchetype =
   | 'pistol_compact'

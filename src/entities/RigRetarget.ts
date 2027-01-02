@@ -24,11 +24,23 @@ const MIXAMO_BONE_KEYS = new Set([
   'RightUpLeg', 'RightLeg', 'RightFoot', 'RightToeBase',
 ]);
 
+const MIXAMO_BONE_ALIASES: Record<string, string> = {
+  hips: 'Hips',
+  spine: 'Spine',
+  spine1: 'Spine1',
+  spine01: 'Spine1',
+  spine2: 'Spine2',
+  spine02: 'Spine2',
+  neck: 'Neck',
+  head: 'Head',
+};
+
 export function mixamoKey(name: string): string | null {
   const m = /^mixamorig:?([A-Za-z0-9]+?)(?:_\d+)?$/.exec(name || '');
-  if (m) return m[1];
-  const bare = (name || '').replace(/_\d+$/, '');
-  return MIXAMO_BONE_KEYS.has(bare) ? bare : null;
+  const raw = m ? m[1] : (name || '').replace(/_\d+$/, '');
+  if (MIXAMO_BONE_KEYS.has(raw)) return raw;
+  const alias = MIXAMO_BONE_ALIASES[raw.toLowerCase()];
+  return alias ?? null;
 }
 
 export function isLowerBodyKey(key: string): boolean {
