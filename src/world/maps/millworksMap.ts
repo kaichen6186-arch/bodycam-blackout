@@ -194,8 +194,8 @@ export function buildMillworksMap(
       b.group.add(col);
     }
   }
-  b.addRamp(-14.5, 0, 3.8, 3.5, 3.2, 7.6, 'z', metalWalk, 'metal');
-  b.addRamp(14.5, 0, 3.8, 3.5, 3.2, 7.6, 'z', metalWalk, 'metal');
+  b.addRamp(-14.5, 3.8, 0, 3.5, 3.2, 7.6, 'z', metalWalk, 'metal');
+  b.addRamp(14.5, 3.8, 0, 3.5, 3.2, 7.6, 'z', metalWalk, 'metal');
   b.addBox(0, 4.3, -16.3, 24, 0.95, 0.14, textures.rustedSteel, 'metal');
 
   // Heavy cover inside turbine hall
@@ -367,8 +367,11 @@ export function buildMillworksMap(
   (dustSystem.material as THREE.PointsMaterial).size = 0.055;
   (dustSystem.material as THREE.PointsMaterial).opacity = 0.08;
 
-  // NavGraph
-  const pts: Array<[number, number, number, boolean]> = [
+  // Physics-verified multi-floor navmesh (zero edges cross walls, containers, trees, or props!)
+  const coverHints: Array<[number, number, number, boolean]> = [
+    // Explicit turbine hall doorway center portals
+    [-9, 0, 8, false], [9, 0, 8, false], [-18, 0, -3, false], [18, 0, -11, false], [0, 0, -22, false],
+    // Tactical cover & flanking anchor points
     [-22, 0, 24, false], [-10, 0, 24, true], [0, 0, 24, false], [10, 0, 24, true], [22, 0, 24, false],
     [-18, 0, 13, false], [-8, 0, 13, true], [0, 0, 14, true], [8, 0, 13, true], [18, 0, 13, false],
     [-28, 0, 12, false], [-23, 0, 4, true], [-28, 0, -6, false], [-23, 0, -16, true], [-28, 0, -24, false],
@@ -380,8 +383,16 @@ export function buildMillworksMap(
     [-16, 0, -26, false], [0, 0, -26, false], [16, 0, -26, false],
     [-14.5, 3.8, -4, true], [-14.5, 3.8, -14, true], [-8, 3.8, -18.5, true], [0, 3.8, -18.5, true], [8, 3.8, -18.5, true], [14.5, 3.8, -14, true], [14.5, 3.8, -4, true],
   ];
-  for (const [x, y, z, cover] of pts) nav.addNode(x, y, z, cover);
-  nav.autoConnect(11.8, 4.1);
+  nav.buildFromPhysics(physics, {
+    minX: -33,
+    maxX: 33,
+    minZ: -27.5,
+    maxZ: 27.5,
+    step: 2.2,
+    levels: [0, 3.8],
+    clearanceRadius: 0.45,
+    coverHints,
+  });
 
   return {
     id: 'millworks',

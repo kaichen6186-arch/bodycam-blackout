@@ -128,6 +128,7 @@ export function buildRangeMap(
 
   nav.addNode(0, 0, 14);
   nav.addNode(0, 0, 6);
+  nav.autoConnect(12, 2.5, physics);
 
   return {
     id: 'range',

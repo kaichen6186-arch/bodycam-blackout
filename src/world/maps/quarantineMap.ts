@@ -183,15 +183,26 @@ export function buildQuarantineMap(
   (dustSystem.material as THREE.PointsMaterial).size = 0.06;
   (dustSystem.material as THREE.PointsMaterial).opacity = 0.22;
 
-  const pts: Array<[number, number, number, boolean]> = [
+  // Physics-verified navmesh routing cleanly through containment doorways & around subway cars
+  const coverHints: Array<[number, number, number, boolean]> = [
+    // Explicit containment room doorway portals
+    [-8, 0, -14, false], [8, 0, -14, false], [-8, 0, 14, false], [8, 0, 14, false],
     [-22, 0, -18, false], [-10, 0, -18, true], [0, 0, -18, false], [10, 0, -18, true], [22, 0, -18, false],
     [-22, 0, -9, true], [-10, 0, -10, true], [0, 0, -10, true], [10, 0, -10, true], [22, 0, -9, true],
-    [-22, 0, 0, false], [-10.5, 0, 0, true], [0, 0, 0, false], [10.5, 0, 0, true], [22, 0, 0, false],
+    [-22, 0, 0, false], [-6, 0, 0, true], [0, 0, 0, false], [6, 0, 0, true], [22, 0, 0, false],
     [-22, 0, 9, true], [-10, 0, 10, true], [0, 0, 10, true], [10, 0, 10, true], [22, 0, 9, true],
     [-22, 0, 18, false], [-10, 0, 18, true], [0, 0, 18, false], [10, 0, 18, true], [22, 0, 18, false],
   ];
-  for (const [x, y, z, cover] of pts) nav.addNode(x, y, z, cover);
-  nav.autoConnect(12.0, 2.5);
+  nav.buildFromPhysics(physics, {
+    minX: -28,
+    maxX: 28,
+    minZ: -20,
+    maxZ: 20,
+    step: 2.1,
+    levels: [0],
+    clearanceRadius: 0.45,
+    coverHints,
+  });
 
   return {
     id: 'quarantine',

@@ -37,12 +37,16 @@ export interface BotEntity {
   blindTimer: number;
   calloutCooldown: number;
   reactionTimer: number;
-  // Animation & throttled LOS state
+  // Animation, throttled LOS & stuck-recovery state
   shootAnimTimer: number;
   hitAnimTimer: number;
   isCrouching: boolean;
   losTimer: number;
   cachedTarget: TargetableEntity | null;
+  lastProgressPos: THREE.Vector3;
+  stuckTimer: number;
+  unstickTimer: number;
+  unstickDir: THREE.Vector3;
   // Scoreboard stats
   kills: number;
   deaths: number;
@@ -142,6 +146,10 @@ export class BotAIController {
       isCrouching: false,
       losTimer: Math.random() * 0.14,
       cachedTarget: null,
+      lastProgressPos: spawnPos.clone(),
+      stuckTimer: 0,
+      unstickTimer: 0,
+      unstickDir: new THREE.Vector3(),
       kills: 0,
       deaths: 0,
       assists: 0,
@@ -206,6 +214,10 @@ export class BotAIController {
     bot.path = [];
     bot.state = 'patrol';
     bot.blindTimer = 0;
+    bot.lastProgressPos.copy(spawnPos);
+    bot.stuckTimer = 0;
+    bot.unstickTimer = 0;
+    bot.unstickDir.set(0, 0, 0);
     bot.model.deathPlayed = false;
     bot.model.root.position.copy(spawnPos);
     bot.model.bodyPivot.rotation.set(0, 0, 0);
@@ -319,18 +331,47 @@ export class BotAIController {
         while (diff < -Math.PI) diff += Math.PI * 2;
         b.yaw += diff * Math.min(1, dt * 8.5);
 
-        // Combat strafing
+        // Wall-aware combat strafing (never grinds sideways into walls, trees, or crates!)
         b.strafeTimer -= dt;
         if (b.strafeTimer <= 0) {
           b.strafeTimer = 1.1 + Math.random() * 1.4;
           b.strafeDir = -b.strafeDir;
         }
         const right = new THREE.Vector3(Math.cos(b.yaw), 0, -Math.sin(b.yaw));
-        moveGoal = b.pos.clone().addScaledVector(right, b.strafeDir * 3.0);
-        if (bestDist > 22) moveGoal.lerp(bestTarget.pos, 0.55);
-        else if (bestDist < 8 && bestTarget.team === 'zombie') {
-          // Backpedal from zombies!
-          moveGoal = b.pos.clone().addScaledVector(new THREE.Vector3(b.pos.x - bestTarget.pos.x, 0, b.pos.z - bestTarget.pos.z).normalize(), 4.5);
+        const candA = b.pos.clone().addScaledVector(right, b.strafeDir * 2.4);
+        const candB = b.pos.clone().addScaledVector(right, -b.strafeDir * 2.4);
+        if (bestDist < 8 && bestTarget.team === 'zombie') {
+          // Wall-aware backpedal from zombies!
+          const away = new THREE.Vector3(b.pos.x - bestTarget.pos.x, 0, b.pos.z - bestTarget.pos.z).normalize();
+          const backCand = b.pos.clone().addScaledVector(away, 3.2);
+          if (physics.isSegmentWalkable(b.pos, backCand, 0.42)) {
+            moveGoal = backCand;
+          } else if (physics.isSegmentWalkable(b.pos, candA, 0.42)) {
+            moveGoal = candA;
+          } else if (physics.isSegmentWalkable(b.pos, candB, 0.42)) {
+            b.strafeDir = -b.strafeDir;
+            moveGoal = candB;
+          }
+        } else if (bestDist > 22) {
+          const advance = b.pos.clone().lerp(bestTarget.pos, 0.35);
+          if (physics.isSegmentWalkable(b.pos, advance, 0.42)) {
+            moveGoal = advance;
+          } else {
+            if (b.pathTimer <= 0 || b.path.length === 0) {
+              b.pathTimer = 1.2;
+              b.path = nav.findPath(b.pos, bestTarget.pos, physics);
+            }
+            if (b.path.length > 0) moveGoal = b.path[0];
+          }
+        } else {
+          if (physics.isSegmentWalkable(b.pos, candA, 0.42)) {
+            moveGoal = candA;
+          } else if (physics.isSegmentWalkable(b.pos, candB, 0.42)) {
+            b.strafeDir = -b.strafeDir;
+            moveGoal = candB;
+          } else {
+            moveGoal = null; // hold cover instead of grinding into wall
+          }
         }
 
         // Fire burst if aligned & loaded
@@ -377,59 +418,118 @@ export class BotAIController {
       } else {
         b.reactionTimer = tune.reaction;
         if (b.pathTimer <= 0 || b.path.length === 0) {
-          b.pathTimer = 2.6 + Math.random() * 1.6;
+          b.pathTimer = 2.4 + Math.random() * 1.4;
           if (b.team === 'alpha' && this.squadOrder === 'hold') {
             b.path = [];
           } else if (b.team === 'alpha' && (this.squadOrder === 'follow' || this.squadOrder === 'regroup')) {
-            const offset = new THREE.Vector3((Math.random() - 0.5) * 6, 0, (Math.random() - 0.5) * 6);
-            b.path = nav.findPath(b.pos, playerPos.clone().add(offset));
+            const offset = new THREE.Vector3((Math.random() - 0.5) * 5, 0, (Math.random() - 0.5) * 5);
+            b.path = nav.findPath(b.pos, playerPos.clone().add(offset), physics);
           } else if (b.state === 'investigate' && b.lastKnownTargetPos) {
-            b.path = nav.findPath(b.pos, b.lastKnownTargetPos);
+            b.path = nav.findPath(b.pos, b.lastKnownTargetPos, physics);
             b.state = 'patrol';
           } else {
             const dest = nav.getRandomCoverNode(b.pos, 6, 30);
-            b.path = nav.findPath(b.pos, dest);
+            b.path = nav.findPath(b.pos, dest, physics);
+          }
+        }
+        while (b.path.length > 0) {
+          const wp = b.path[0];
+          const dXZ = Math.hypot(b.pos.x - wp.x, b.pos.z - wp.z);
+          if (dXZ < 1.15 && Math.abs(b.pos.y - wp.y) < 1.2) {
+            b.path.shift();
+          } else {
+            break;
           }
         }
         if (b.path.length > 0) {
           moveGoal = b.path[0];
-          if (b.pos.distanceTo(moveGoal) < 1.35) b.path.shift();
         }
       }
 
-      // Move toward goal with smooth velocity damping + wall collision
-      if (moveGoal) {
+      // Soft bot-to-bot separation so teammates/enemies never jam each other inside doorways!
+      let sepX = 0, sepZ = 0;
+      for (const other of this.bots) {
+        if (other === b || !other.alive) continue;
+        if (Math.abs(other.pos.y - b.pos.y) > 1.2) continue;
+        const dx = b.pos.x - other.pos.x;
+        const dz = b.pos.z - other.pos.z;
+        const d2 = dx * dx + dz * dz;
+        if (d2 > 0.001 && d2 < 1.15) {
+          const inv = 1 / Math.sqrt(d2);
+          sepX += dx * inv * 1.15;
+          sepZ += dz * inv * 1.15;
+        }
+      }
+
+      // Active stuck detection & escape recovery
+      b.unstickTimer = Math.max(0, b.unstickTimer - dt);
+      if (moveGoal && b.unstickTimer <= 0 && !b.isCrouching) {
+        b.stuckTimer += dt;
+        if (b.stuckTimer >= 0.48) {
+          const moved = Math.hypot(b.pos.x - b.lastProgressPos.x, b.pos.z - b.lastProgressPos.z);
+          b.lastProgressPos.copy(b.pos);
+          b.stuckTimer = 0;
+          if (moved < 0.28) {
+            const rawTo = new THREE.Vector3(moveGoal.x - b.pos.x, 0, moveGoal.z - b.pos.z);
+            const perpSign = Math.random() > 0.5 ? 1 : -1;
+            const perp = new THREE.Vector3(-rawTo.z * perpSign, 0, rawTo.x * perpSign).normalize();
+            b.unstickDir.copy(physics.computeAvoidanceSteer(b.pos, perp, 0.36, 1.05));
+            b.unstickTimer = 0.52;
+            b.strafeDir = -b.strafeDir;
+            // Repath cleanly around whatever corner/prop snagged us
+            if (!bestTarget) {
+              const dest = b.path.length > 1 ? b.path[b.path.length - 1] : nav.getRandomCoverNode(b.pos, 6, 26);
+              b.path = nav.findPath(b.pos, dest, physics);
+              b.pathTimer = 1.6;
+            }
+          }
+        }
+      } else if (!moveGoal) {
+        b.stuckTimer = 0;
+        b.lastProgressPos.copy(b.pos);
+      }
+
+      // Move toward goal using local multi-feeler obstacle avoidance + wall collision
+      if (b.unstickTimer > 0) {
+        b.vel.x = damp(b.vel.x, b.unstickDir.x * moveSpeed * 0.9, 9, dt);
+        b.vel.z = damp(b.vel.z, b.unstickDir.z * moveSpeed * 0.9, 9, dt);
+      } else if (moveGoal) {
         const to = new THREE.Vector3(moveGoal.x - b.pos.x, 0, moveGoal.z - b.pos.z);
         if (to.length() > 0.35) {
           to.normalize();
-          b.vel.x = damp(b.vel.x, to.x * moveSpeed, 8, dt);
-          b.vel.z = damp(b.vel.z, to.z * moveSpeed, 8, dt);
+          const steered = physics.computeAvoidanceSteer(b.pos, to, 0.38, 1.15);
+          b.vel.x = damp(b.vel.x, steered.x * moveSpeed + sepX, 8, dt);
+          b.vel.z = damp(b.vel.z, steered.z * moveSpeed + sepZ, 8, dt);
           if (!bestTarget) {
-            const moveYaw = Math.atan2(to.x, to.z);
+            const moveYaw = Math.atan2(steered.x, steered.z);
             let d = moveYaw - b.yaw;
             while (d > Math.PI) d -= Math.PI * 2;
             while (d < -Math.PI) d += Math.PI * 2;
-            b.yaw += d * Math.min(1, dt * 6);
+            b.yaw += d * Math.min(1, dt * 6.5);
           }
         } else {
-          b.vel.x = damp(b.vel.x, 0, 10, dt);
-          b.vel.z = damp(b.vel.z, 0, 10, dt);
+          b.vel.x = damp(b.vel.x, sepX * 0.5, 10, dt);
+          b.vel.z = damp(b.vel.z, sepZ * 0.5, 10, dt);
         }
       } else {
-        b.vel.x = damp(b.vel.x, 0, 10, dt);
-        b.vel.z = damp(b.vel.z, 0, 10, dt);
+        b.vel.x = damp(b.vel.x, sepX * 0.4, 10, dt);
+        b.vel.z = damp(b.vel.z, sepZ * 0.4, 10, dt);
       }
 
       physics.moveCapsule(b.pos, b.vel, 0.34, 1.72, dt);
 
-      // Hard player-bot separation so NO teammate helmet ever clips inside the bodycam lens!
+      // Hard player-bot separation guarded by walkability so bots are never pushed into walls!
       const dxP = b.pos.x - playerPos.x;
       const dzP = b.pos.z - playerPos.z;
       const dP = Math.hypot(dxP, dzP);
       if (dP < 1.35 && dP > 0.001) {
         const push = 1.35 - dP;
-        b.pos.x += (dxP / dP) * push;
-        b.pos.z += (dzP / dP) * push;
+        const nx = b.pos.x + (dxP / dP) * push;
+        const nz = b.pos.z + (dzP / dP) * push;
+        if (physics.isPointWalkable(nx, b.pos.y, nz, 0.34)) {
+          b.pos.x = nx;
+          b.pos.z = nz;
+        }
       }
 
       b.model.root.position.copy(b.pos);

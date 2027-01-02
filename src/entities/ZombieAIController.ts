@@ -31,6 +31,10 @@ export interface ZombieEntity {
   pathTimer: number;
   blindTimer: number;
   pointsValue: number;
+  lastProgressPos: THREE.Vector3;
+  stuckTimer: number;
+  unstickTimer: number;
+  unstickDir: THREE.Vector3;
 }
 
 const ARCHETYPE_STATS: Record<
@@ -97,6 +101,10 @@ export class ZombieAIController {
       pathTimer: 0,
       blindTimer: 0,
       pointsValue: base.points,
+      lastProgressPos: pos.clone(),
+      stuckTimer: 0,
+      unstickTimer: 0,
+      unstickDir: new THREE.Vector3(),
     };
     this.zombies.push(z);
     return z;
@@ -212,42 +220,81 @@ export class ZombieAIController {
         z.spottedAnimTimer = 1.05;
       }
 
+      const zRadius = z.archetype === 'boss' ? 0.54 : 0.38;
+      const directClear =
+        bestDist < 14 &&
+        Math.abs(z.pos.y - targetPos.y) < 0.75 &&
+        physics.isSegmentWalkable(z.pos, targetPos, zRadius);
+
       z.pathTimer -= dt;
       if (z.pathTimer <= 0 || z.path.length === 0) {
-        z.pathTimer = bestDist < 10 ? 0.55 : 1.45;
-        z.path = bestDist < 12 ? [targetPos.clone()] : nav.findPath(z.pos, targetPos);
+        z.pathTimer = directClear ? 0.45 : 1.15;
+        z.path = directClear ? [targetPos.clone()] : nav.findPath(z.pos, targetPos, physics);
       }
 
-      let goal = z.path[0] ?? targetPos;
-      if (z.pos.distanceTo(goal) < 1.2 && z.path.length > 1) {
-        z.path.shift();
-        goal = z.path[0];
+      while (z.path.length > 1) {
+        const wp = z.path[0];
+        if (Math.hypot(z.pos.x - wp.x, z.pos.z - wp.z) < 1.1 && Math.abs(z.pos.y - wp.y) < 1.2) {
+          z.path.shift();
+        } else {
+          break;
+        }
       }
+      const goal = z.path[0] ?? targetPos;
 
-      // Separation force so hordes fan out organically
+      // Separation force so hordes fan out organically without jamming doorways
       let sepX = 0, sepZ = 0;
       for (const other of this.zombies) {
         if (other === z || !other.alive) continue;
+        if (Math.abs(other.pos.y - z.pos.y) > 1.2) continue;
         const dx = z.pos.x - other.pos.x;
         const dz = z.pos.z - other.pos.z;
         const d2 = dx * dx + dz * dz;
-        if (d2 > 0.001 && d2 < 1.6) {
+        if (d2 > 0.001 && d2 < 1.5) {
           const inv = 1 / Math.sqrt(d2);
-          sepX += dx * inv * 1.4;
-          sepZ += dz * inv * 1.4;
+          sepX += dx * inv * 1.3;
+          sepZ += dz * inv * 1.3;
         }
+      }
+
+      // Active stuck detection & obstacle escape so zombies never grind into walls or barriers!
+      z.unstickTimer = Math.max(0, z.unstickTimer - dt);
+      if (bestDist > 1.9 && z.unstickTimer <= 0) {
+        z.stuckTimer += dt;
+        if (z.stuckTimer >= 0.48) {
+          const moved = Math.hypot(z.pos.x - z.lastProgressPos.x, z.pos.z - z.lastProgressPos.z);
+          z.lastProgressPos.copy(z.pos);
+          z.stuckTimer = 0;
+          if (moved < 0.25) {
+            const rawTo = new THREE.Vector3(goal.x - z.pos.x, 0, goal.z - z.pos.z);
+            const perpSign = Math.random() > 0.5 ? 1 : -1;
+            const perp = new THREE.Vector3(-rawTo.z * perpSign, 0, rawTo.x * perpSign).normalize();
+            z.unstickDir.copy(physics.computeAvoidanceSteer(z.pos, perp, zRadius, 1.05));
+            z.unstickTimer = 0.52;
+            z.path = nav.findPath(z.pos, targetPos, physics);
+            z.pathTimer = 1.1;
+          }
+        }
+      } else if (bestDist <= 1.9) {
+        z.stuckTimer = 0;
+        z.lastProgressPos.copy(z.pos);
       }
 
       const moveScale = z.blindTimer > 0 ? 0.25 : 1.0;
       const to = new THREE.Vector3(goal.x - z.pos.x, 0, goal.z - z.pos.z);
       if (to.length() > 0.3) to.normalize();
+      const steered = z.unstickTimer > 0
+        ? z.unstickDir
+        : physics.computeAvoidanceSteer(z.pos, to, zRadius, 1.15);
 
-      const desiredX = (to.x * z.speed + sepX) * moveScale;
-      const desiredZ = (to.z * z.speed + sepZ) * moveScale;
+      const desiredX = (steered.x * z.speed + sepX) * moveScale;
+      const desiredZ = (steered.z * z.speed + sepZ) * moveScale;
       z.vel.x = damp(z.vel.x, desiredX, 9, dt);
       z.vel.z = damp(z.vel.z, desiredZ, 9, dt);
 
-      const moveYaw = Math.atan2(targetPos.x - z.pos.x, targetPos.z - z.pos.z);
+      // Face waypoint when routing around walls; face target when directly closing/attacking
+      const lookTarget = directClear || bestDist < 3.2 ? targetPos : goal;
+      const moveYaw = Math.atan2(lookTarget.x - z.pos.x, lookTarget.z - z.pos.z);
       let dYaw = moveYaw - z.yaw;
       while (dYaw > Math.PI) dYaw -= Math.PI * 2;
       while (dYaw < -Math.PI) dYaw += Math.PI * 2;
@@ -255,15 +302,19 @@ export class ZombieAIController {
 
       physics.moveCapsule(z.pos, z.vel, z.archetype === 'boss' ? 0.55 : 0.34, 1.72, dt);
 
-      // Keep zombie mesh cleanly outside camera near-plane so hazmat hoods never swallow the lens!
+      // Keep zombie mesh cleanly outside camera near-plane (walkable-guarded so never shoved into walls!)
       const minCamDist = z.archetype === 'boss' ? 1.55 : 1.15;
       const dxP = z.pos.x - playerPos.x;
       const dzP = z.pos.z - playerPos.z;
       const dP = Math.hypot(dxP, dzP);
       if (dP < minCamDist && dP > 0.001) {
         const push = minCamDist - dP;
-        z.pos.x += (dxP / dP) * push;
-        z.pos.z += (dzP / dP) * push;
+        const nx = z.pos.x + (dxP / dP) * push;
+        const nz = z.pos.z + (dzP / dP) * push;
+        if (physics.isPointWalkable(nx, z.pos.y, nz, 0.34)) {
+          z.pos.x = nx;
+          z.pos.z = nz;
+        }
       }
 
       // Melee / Spit attack

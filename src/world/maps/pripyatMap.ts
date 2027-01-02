@@ -270,7 +270,13 @@ export function buildPripyatMap(
 
   const rainSystem = b.createRainParticles(60, 52, 16);
 
-  const pts: Array<[number, number, number, boolean]> = [
+  // Physics-verified multi-floor navmesh with explicit apartment & skybridge doorway portals
+  const coverHints: Array<[number, number, number, boolean]> = [
+    // Apartment doorways (inner x=±10 at z=±6, end walls z=±16 at x=±16, mid walls z=0 at x=±20)
+    [-10, 0, -6, false], [-10, 0, 6, false], [10, 0, -6, false], [10, 0, 6, false],
+    [-16, 0, -16, false], [-16, 0, 16, false], [16, 0, -16, false], [16, 0, 16, false],
+    [-20, 0, 0, false], [20, 0, 0, false],
+    // Courtyard & tactical cover hints
     [-5, 0, 22, false], [0, 0, 22, true], [5, 0, 22, false],
     [-6, 0, 12, true], [0, 0, 12, false], [6, 0, 12, true],
     [-6, 0, 0, true], [0, 0, 0, false], [6, 0, 0, true],
@@ -282,10 +288,18 @@ export function buildPripyatMap(
     [16, 0, 10, true], [16, 0, 0, true], [16, 0, -10, true],
     [22, 0, -18, false], [22, 0, 18, false],
     [14, 3.6, 0, true], [14, 3.6, 8, true],
-    [-6, 3.6, 0, true], [0, 3.6, 0, true], [6, 3.6, 0, true],
+    [-8, 3.6, 0, true], [0, 3.6, 0, true], [8, 3.6, 0, true],
   ];
-  for (const [x, y, z, cover] of pts) nav.addNode(x, y, z, cover);
-  nav.autoConnect(12.2, 4.0);
+  nav.buildFromPhysics(physics, {
+    minX: -30,
+    maxX: 30,
+    minZ: -26,
+    maxZ: 26,
+    step: 2.2,
+    levels: [0, 3.6],
+    clearanceRadius: 0.45,
+    coverHints,
+  });
 
   return {
     id: 'pripyat',
